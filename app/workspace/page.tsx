@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import BusinessDashboard from "../../components/BusinessDashboard";
 
 type Role = "client" | "company";
 type Currency = "₸" | "₽" | "$";
@@ -471,9 +472,14 @@ export default function WorkspacePage() {
   const [clientTab, setClientTab] = useState<"search" | "chats" | "orders">(
     "search"
   );
-  const [companyTab, setCompanyTab] = useState<
-    "showcase" | "orders" | "chat" | "analysis" | "settings"
-  >("showcase");
+const [companyTab, setCompanyTab] = useState<
+  | "dashboard"
+  | "showcase"
+  | "orders"
+  | "chat"
+  | "analysis"
+  | "settings"
+>("dashboard");
 
   const [companies, setCompanies] = useState<CompanyProfile[]>(INITIAL_COMPANIES);
   const [activeCompanyId, setActiveCompanyId] = useState("comp-1");
@@ -1100,25 +1106,30 @@ export default function WorkspacePage() {
     [activeCompanyOrders]
   );
 
-  const shellBg = darkTheme
-    ? "bg-[#0b0814] text-gray-100"
-    : "bg-gray-50 text-gray-900";
-  const sidebarBg = darkTheme
-    ? "bg-[#110d1c] border-violet-950"
-    : "bg-white border-gray-200";
-  const cardBg = darkTheme
-    ? "bg-[#120e1d] border-violet-950"
-    : "bg-white border-gray-200";
-  const inputBg = darkTheme
-    ? "bg-[#19132b] border-violet-900/70 text-gray-100"
-    : "bg-gray-50 border-gray-300 text-gray-900";
+const shellBg = darkTheme
+  ? "bg-[#080A12] text-[#F8FAFC]"
+  : "bg-[#F6F7FB] text-[#111827]";
+
+const sidebarBg = darkTheme
+  ? "bg-[#0C0F19] border-white/[0.07]"
+  : "bg-white border-zinc-200";
+
+const cardBg = darkTheme
+  ? "bg-[#111421] border-white/[0.08]"
+  : "bg-white border-zinc-200";
+
+const inputBg = darkTheme
+  ? "bg-[#171B2A] border-white/10 text-zinc-100"
+  : "bg-zinc-50 border-zinc-200 text-zinc-900";
 
   return (
     <div className={darkTheme ? "dark" : ""}>
-      <div className={`min-h-screen flex transition-colors ${shellBg}`}>
-        {/* Левый сайдбар */}
+<div
+  lang="en"
+  className={`flex min-h-screen flex-col transition-colors lg:flex-row ${shellBg}`}
+>        {/* Левый сайдбар */}
         <aside
-          className={`w-60 shrink-0 border-r p-4 flex flex-col justify-between transition-colors ${sidebarBg}`}
+          className={`flex w-full shrink-0 flex-col justify-between gap-5 border-b p-4 transition-colors lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5 ${sidebarBg}`}
         >
           <div className="space-y-6">
             <div>
@@ -1128,8 +1139,8 @@ export default function WorkspacePage() {
               <div className="text-xs opacity-60 mt-0.5">
                 {role === "client" ? "Кабинет клиента" : "Кабинет компании"}
               </div>
-              <div className="text-xs font-medium text-violet-400 truncate">
-                {user.name}
+              <div className="mt-1 truncate text-xs font-medium text-violet-400">
+                {role === "client" ? user.name : activeCompany.name}
               </div>
             </div>
 
@@ -1182,6 +1193,31 @@ export default function WorkspacePage() {
                 >
                   Меню, цены и склад
                 </button>
+                <button
+  type="button"
+  onClick={() => setCompanyTab("dashboard")}
+  className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${
+    companyTab === "dashboard"
+      ? "bg-violet-600 text-white shadow-lg shadow-violet-600/15"
+      : "opacity-75 hover:bg-violet-500/10 hover:opacity-100"
+  }`}
+>
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+  >
+    <rect x="3" y="3" width="7" height="7" rx="2" />
+    <rect x="14" y="3" width="7" height="7" rx="2" />
+    <rect x="3" y="14" width="7" height="7" rx="2" />
+    <rect x="14" y="14" width="7" height="7" rx="2" />
+  </svg>
+
+  Dashboard
+</button>
                 <button
                   type="button"
                   onClick={() => setCompanyTab("orders")}
@@ -1271,7 +1307,7 @@ export default function WorkspacePage() {
         </aside>
 
         {/* Основная область */}
-        <div className="flex-1 min-w-0 p-6 md:p-8 space-y-6">
+        <div className="min-w-0 flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs opacity-70">
               {role === "client" ? "Client" : "Company"} /{" "}
@@ -1282,6 +1318,8 @@ export default function WorkspacePage() {
                     : clientTab === "chats"
                     ? "Чаты"
                     : "Мои заказы"
+                  : companyTab === "dashboard"
+                  ? "Dashboard"
                   : companyTab === "showcase"
                   ? "Меню, цены и склад"
                   : companyTab === "orders"
@@ -1301,7 +1339,8 @@ export default function WorkspacePage() {
                 Валюта: {currency}
               </span>
               <span className="rounded-lg border border-violet-500/30 bg-violet-500/15 text-violet-400 px-3 py-1 text-xs font-medium">
-                {user.name} · {role === "client" ? "Клиент" : "Компания"}
+                {role === "client" ? user.name : activeCompany.name} ·{" "}
+                {role === "client" ? "Customer" : "Business"}
               </span>
             </div>
           </div>
@@ -1645,7 +1684,29 @@ export default function WorkspacePage() {
               })}
             </div>
           )}
+{/* BUSINESS DASHBOARD */}
 
+{role === "company" && companyTab === "dashboard" && (
+  <BusinessDashboard
+    companyName={activeCompany.name}
+    orders={activeCompanyOrders}
+    productsCount={activeCompany.menuItems.length}
+    stockCount={
+      activeCompany.materials.filter(
+        (item) => !item.inStock
+      ).length +
+      activeCompany.colors.filter(
+        (item) => !item.inStock
+      ).length
+    }
+    darkTheme={darkTheme}
+    formatMoney={formatMoney}
+    onOrders={() => setCompanyTab("orders")}
+    onMessages={() => setCompanyTab("chat")}
+    onAnalytics={() => setCompanyTab("analysis")}
+    onStore={() => setCompanyTab("showcase")}
+  />
+)}
           {/* ================= КОМПАНИЯ: МЕНЮ, ЦЕНЫ И СКЛАД ================= */}
           {role === "company" && companyTab === "showcase" && (
             <div className="space-y-6 max-w-4xl">

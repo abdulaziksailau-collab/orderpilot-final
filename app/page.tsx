@@ -102,13 +102,10 @@ export default function Home() {
               </p>
 
               <div className="mt-8 flex flex-wrap justify-center gap-4 lg:justify-start">
-                <button
-                  type="button"
-                  disabled
-                  className="rounded-xl bg-violet-600 px-7 py-3.5 font-semibold opacity-90"
-                >
-                  Get started
-                </button>
+<WorkspaceModal
+  buttonLabel="Launch demo →"
+  buttonClassName="cursor-pointer rounded-xl bg-violet-600 px-7 py-3.5 font-semibold text-white shadow-lg shadow-violet-600/20 transition duration-300 hover:-translate-y-1 hover:bg-violet-500 hover:shadow-violet-600/30"
+/>
 
                 <a
                   href="#how-it-works"
@@ -119,7 +116,7 @@ export default function Home() {
               </div>
 
               <p className="mt-4 text-xs text-zinc-500">
-                Currently in development
+                Free interactive demo · No registration required
               </p>
             </div>
 
