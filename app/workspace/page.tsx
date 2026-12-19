@@ -1,27 +1,93 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Image from "next/image";
 import BusinessDashboard from "../../components/BusinessDashboard";
 
 type Role = "client" | "company";
-type Currency = "₸" | "₽" | "$";
 
-type LoadRadar =
-  | "Свободны — берём срочные заказы"
-  | "Обычный режим (7–14 дней)"
-  | "Загружены на 90% — запись на следующий месяц";
+type Currency = "₸" | "$" | "₽";
 
-type OrderStage =
-  | "Заявка принята"
-  | "Замер / ТЗ"
-  | "Закуп материалов"
-  | "В работе"
-  | "Готово к выдаче"
-  | "Оценка 1–5";
+type Tab =
+  | "dashboard"
+  | "marketplace"
+  | "favorites"
+  | "messages"
+  | "orders"
+  | "store"
+  | "inventory"
+  | "finance"
+  | "analyst"
+  | "subscription"
+  | "settings"
+  | "tender";
 
-const STAGES: OrderStage[] = [
+interface Product {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+}
+
+interface StockItem {
+  name: string;
+  available: boolean;
+}
+
+interface Company {
+  id: string;
+  name: string;
+  city: string;
+  category: string;
+  description: string;
+  image: string;
+  rating: number;
+  price: number;
+  unit: string;
+  status: string;
+  products: Product[];
+  stock: StockItem[];
+}
+
+interface Expense {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+interface Order {
+  id: string;
+  companyId: string;
+  title: string;
+  priceKzt: number;
+  paid: number;
+  stage: string;
+  expenses: Expense[];
+  rating?: number;
+  review?: string;
+}
+
+interface Message {
+  id: string;
+  companyId: string;
+  sender: Role | "system";
+  text: string;
+  time: string;
+}
+
+interface WorkspaceData {
+  companies: Company[];
+  orders: Order[];
+  favorites: string[];
+  messages: Message[];
+}
+
+const STORAGE_KEY = "orderpilot_workspace_v2";
+
+const AUTH_KEY = "orderpilot_auth_user_v1";
+
+const STAGES = [
   "Заявка принята",
   "Замер / ТЗ",
   "Закуп материалов",
@@ -30,2709 +96,2806 @@ const STAGES: OrderStage[] = [
   "Оценка 1–5",
 ];
 
-const RATES: Record<Currency, number> = {
-  "₸": 1,
-  "₽": 0.2,
-  $: 0.0021,
-};
+const STAGE_NAMES = [
+  "New order",
+  "Specifications",
+  "Materials",
+  "In production",
+  "Ready for delivery",
+  "Completed / Review",
+];
 
-interface AuthUser {
-  name: string;
-  email: string;
-  role: Role;
-  companyId?: string;
-}
-
-interface MenuPosition {
-  id: string;
-  name: string;
-  spec: string;
-  description: string;
-  priceKzt: number;
-  image: string;
-}
-
-interface ReviewItem {
-  id: string;
-  author: string;
-  rating: number;
-  comment: string;
-}
-
-interface CompanyProfile {
-  id: string;
-  name: string;
-  description: string;
-  city: string;
-  niche: string;
-  rating: number;
-  reviewsCount: number;
-  priceFromKzt: number;
-  unitLabel: "м²" | "кг" | "изделие";
-  responseBadge: string;
-  radar: LoadRadar;
-  fixPrice7Days: boolean;
-  stagePayment50: boolean;
-  cover: string;
-  menuItems: MenuPosition[];
-  materials: { name: string; inStock: boolean }[];
-  colors: { name: string; inStock: boolean }[];
-  reviews: ReviewItem[];
-}
-
-interface ChatMessage {
-  id: string;
-  sender: "client" | "company" | "ai" | "system";
-  text: string;
-  time: string;
-}
-
-interface OrderRecord {
-  id: string;
-  companyId: string;
-  companyName: string;
-  title: string;
-  priceKzt: number;
-  stage: OrderStage;
-  score?: number;
-  feedback?: string;
-}
-
-interface ChatOrderCard {
-  title: string;
-  priceKzt: number;
-  deadlineNote: string;
-  confirmedItems: string[];
-  missingItems: string[];
-  companyRules: string[];
-  source?: string;
-}
-
-interface AnalystChatMessage {
-  id: string;
-  sender: "user" | "ai";
-  text: string;
-  time: string;
-}
-
-const AUTH_STORAGE_KEY = "orderpilot_auth_user_v1";
-
-const INITIAL_COMPANIES: CompanyProfile[] = [
+const initialCompanies: Company[] = [
   {
     id: "comp-1",
-    name: "Жихаз Шебері · Атырау",
+    name: "Zhiһaz Studio",
+    city: "Atyrau",
+    category: "Furniture",
     description:
-      "Производим корпусную мебель на заказ: шкафы-купе, кухни, гардеробные и тумбы по точным размерам помещения с аккуратной кромкой и надёжной фурнитурой.",
-    city: "Атырау",
-    niche: "Мебель",
-    rating: 5.0,
-    reviewsCount: 1,
-    priceFromKzt: 240000,
-    unitLabel: "м²",
-    responseBadge: "Ответ за ~15 мин",
-    radar: "Обычный режим (7–14 дней)",
-    fixPrice7Days: true,
-    stagePayment50: true,
-    cover:
-      "https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=800&q=80",
-    menuItems: [
+      "Custom kitchens, wardrobes and contemporary furniture designed around your space.",
+    image:
+      "https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=900&q=80",
+    rating: 5,
+    price: 240000,
+    unit: "m²",
+    status: "7–14 days",
+    products: [
       {
-        id: "m-item-1",
-        name: "Шкаф-купе 2.4м Кашемир",
-        spec: "240×240×60 см",
-        description:
-          "Вместительный шкаф с плавными направляющими и полками под гардероб.",
-        priceKzt: 290000,
-        image:
-          "https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=600&q=80",
+        id: "p1",
+        name: "Cashmere Sliding Wardrobe",
+        description: "240 × 240 × 60 cm",
+        price: 290000,
       },
       {
-        id: "m-item-2",
-        name: "Кухня угловая на заказ",
-        spec: "по замерам",
-        description:
-          "Верхние и нижние модули, доводчики, столешница и место под технику.",
-        priceKzt: 680000,
-        image:
-          "https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=600&q=80",
+        id: "p2",
+        name: "Custom Corner Kitchen",
+        description: "Made to individual measurements",
+        price: 680000,
       },
     ],
-    materials: [
-      { name: "ЛДСП 18мм", inStock: true },
-      { name: "МДФ плёнка", inStock: true },
-      { name: "Кромка ПВХ 2мм", inStock: true },
-      { name: "Доводчики", inStock: true },
-    ],
-    colors: [
-      { name: "Кашемир", inStock: true },
-      { name: "Графит", inStock: true },
-      { name: "Белый матовый", inStock: true },
-      { name: "Дуб крафт", inStock: true },
-    ],
-    reviews: [
-      {
-        id: "r-1",
-        author: "Алия М.",
-        rating: 5,
-        comment:
-          "Сделали шкаф в срок, кромка ровная, замерщик приехал в тот же день.",
-      },
+    stock: [
+      { name: "Laminated board 18 mm", available: true },
+      { name: "MDF", available: true },
+      { name: "Blum hardware", available: true },
+      { name: "Cashmere", available: true },
+      { name: "Graphite", available: true },
     ],
   },
   {
     id: "comp-2",
-    name: "Sweet Atelier · Алматы",
+    name: "Sweet Atelier",
+    city: "Almaty",
+    category: "Bakery",
     description:
-      "Домашняя кондитерская студия: торты, бенто-торты, капкейки и десертные наборы на натуральных сливках, шоколаде и ягодах.",
-    city: "Алматы",
-    niche: "Кондитерская",
+      "Handcrafted cakes, chocolate desserts and personalized birthday creations.",
+    image:
+      "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=900&q=80",
     rating: 4.9,
-    reviewsCount: 4,
-    priceFromKzt: 18000,
-    unitLabel: "кг",
-    responseBadge: "Ответ за ~10 мин",
-    radar: "Свободны — берём срочные заказы",
-    fixPrice7Days: true,
-    stagePayment50: false,
-    cover:
-      "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=800&q=80",
-    menuItems: [
+    price: 18000,
+    unit: "kg",
+    status: "Available now",
+    products: [
       {
-        id: "c-item-1",
-        name: "Шоколадный торт «Трюфель»",
-        spec: "от 2 кг",
-        description:
-          "Влажный шоколадный бисквит, ганаш на бельгийском шоколаде и крем-чиз.",
-        priceKzt: 32000,
-        image:
-          "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=600&q=80",
+        id: "p3",
+        name: "Chocolate Truffle Cake",
+        description: "Belgian chocolate, 2 kg",
+        price: 32000,
       },
       {
-        id: "c-item-2",
-        name: "Бенто-торт в боксе с лентой",
-        spec: "450–500 г",
-        description:
-          "Мини-торт с надписью или рисунком, вилочка и свечка в комплекте.",
-        priceKzt: 9500,
-        image:
-          "https://images.unsplash.com/photo-1563729784474-d77dbb933a9e?auto=format&fit=crop&w=600&q=80",
+        id: "p4",
+        name: "Personalized Bento Cake",
+        description: "500 g with custom decoration",
+        price: 9500,
       },
     ],
-    materials: [
-      { name: "Бельгийский шоколад", inStock: true },
-      { name: "Маскарпоне", inStock: true },
-      { name: "Ягодное конфи", inStock: false },
-    ],
-    colors: [
-      { name: "Какао / тёмный", inStock: true },
-      { name: "Кремовый", inStock: true },
-      { name: "Пудровый", inStock: false },
-    ],
-    reviews: [
-      {
-        id: "r-2",
-        author: "Данияр К.",
-        rating: 5,
-        comment: "Очень нежный бисквит и точная доставка к празднику.",
-      },
+    stock: [
+      { name: "Belgian chocolate", available: true },
+      { name: "Mascarpone", available: true },
+      { name: "Berry filling", available: false },
     ],
   },
   {
     id: "comp-3",
-    name: "Astana Stitch Lab · Астана",
+    name: "Astana Stitch Lab",
+    city: "Astana",
+    category: "Fashion",
     description:
-      "Ателье и швейный цех индивидуального пошива: костюмы, жакеты, рубашки и корпоративная форма с примеркой.",
-    city: "Астана",
-    niche: "Швейный цех",
+      "Custom tailoring, suits, professional uniforms and clothing alterations.",
+    image:
+      "https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=900&q=80",
     rating: 4.7,
-    reviewsCount: 3,
-    priceFromKzt: 35000,
-    unitLabel: "изделие",
-    responseBadge: "Ответ за ~30 мин",
-    radar: "Загружены на 90% — запись на следующий месяц",
-    fixPrice7Days: false,
-    stagePayment50: true,
-    cover:
-      "https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=800&q=80",
-    menuItems: [
+    price: 35000,
+    unit: "item",
+    status: "Next month",
+    products: [
       {
-        id: "s-item-1",
-        name: "Костюм по индивидуальным меркам",
-        spec: "пиджак + брюки",
-        description: "Пошив по вашим меркам с примеркой и подгонкой посадки.",
-        priceKzt: 55000,
-        image:
-          "https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=600&q=80",
+        id: "p5",
+        name: "Tailored Suit",
+        description: "Jacket and trousers",
+        price: 55000,
       },
     ],
-    materials: [
-      { name: "Шерсть костюмная", inStock: true },
-      { name: "Хлопок премиум", inStock: true },
-      { name: "Подкладка вискоза", inStock: false },
+    stock: [
+      { name: "Premium wool", available: true },
+      { name: "Cotton", available: true },
+      { name: "Silk lining", available: false },
     ],
-    colors: [
-      { name: "Графит", inStock: true },
-      { name: "Тёмно-синий", inStock: true },
-      { name: "Оливковый", inStock: false },
-    ],
-    reviews: [
+  },
+  {
+    id: "comp-4",
+    name: "Forma Interiors",
+    city: "Almaty",
+    category: "Furniture",
+    description:
+      "Minimalist custom furniture, shelves, tables and modern interior solutions.",
+    image:
+      "https://images.unsplash.com/photo-1493663284031-b7e3aefcae8e?auto=format&fit=crop&w=900&q=80",
+    rating: 4.8,
+    price: 185000,
+    unit: "m²",
+    status: "Available now",
+    products: [
       {
-        id: "r-3",
-        author: "Тимур Б.",
-        rating: 5,
-        comment: "Отличная посадка по фигуре, аккуратные швы.",
+        id: "p6",
+        name: "Modern Dining Table",
+        description: "Natural wood finish",
+        price: 195000,
       },
+    ],
+    stock: [
+      { name: "Natural oak", available: true },
+      { name: "Walnut", available: true },
+    ],
+  },
+  {
+    id: "comp-5",
+    name: "Bloom Studio",
+    city: "Atyrau",
+    category: "Flowers",
+    description:
+      "Personalized bouquets, event decorations and thoughtful floral gifts.",
+    image:
+      "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=900&q=80",
+    rating: 4.9,
+    price: 15000,
+    unit: "item",
+    status: "Available now",
+    products: [
+      {
+        id: "p7",
+        name: "Signature Bouquet",
+        description: "Seasonal flowers",
+        price: 25000,
+      },
+    ],
+    stock: [
+      { name: "Roses", available: true },
+      { name: "Tulips", available: true },
+    ],
+  },
+  {
+    id: "comp-6",
+    name: "Woodcraft KZ",
+    city: "Astana",
+    category: "Furniture",
+    description:
+      "Custom wooden furniture and handcrafted interior accessories.",
+    image:
+      "https://images.unsplash.com/photo-1567538096630-e0c55bd6374c?auto=format&fit=crop&w=900&q=80",
+    rating: 4.8,
+    price: 190000,
+    unit: "m²",
+    status: "7–14 days",
+    products: [
+      {
+        id: "p8",
+        name: "Oak Wardrobe",
+        description: "Made to measure",
+        price: 325000,
+      },
+    ],
+    stock: [
+      { name: "Oak", available: true },
+      { name: "Pine", available: true },
     ],
   },
 ];
 
-function buildHonestCardFromMessages(
-  company: CompanyProfile,
-  messages: ChatMessage[]
-): ChatOrderCard {
-  const clientText = messages
-    .filter((m) => m.sender === "client")
-    .map((m) => m.text.trim())
-    .filter(Boolean)
-    .join(" · ");
-
-  const lower = clientText.toLowerCase();
-  const confirmedItems: string[] = [];
-  const missingItems: string[] = [];
-
-  if (!clientText) {
-    return {
-      title: "Данных от клиента пока нет",
-      priceKzt: 0,
-      deadlineNote: "Не указан",
-      confirmedItems: ["Сообщений от клиента в чате ещё нет."],
-      missingItems: [
-        "Что именно нужно изготовить",
-        "Размеры / вес / количество",
-        "Материал или цвет",
-        "Желаемый срок или бюджет",
-      ],
-      companyRules: [
-        `Радар цеха: ${company.radar}`,
-        company.fixPrice7Days ? "Правило компании: фиксация цены 7 дней" : "",
-        company.stagePayment50 ? "Правило компании: предоплата 50% / по этапам" : "",
-      ].filter(Boolean),
-      source: "strict-local",
-    };
-  }
-
-  confirmedItems.push(`Сообщение клиента: «${clientText}»`);
-
-  const hasDimensions =
-    /\d+(\.\d+)?\s*(м|см|мм|кг|г|шт)/i.test(lower) ||
-    lower.includes("размер") ||
-    lower.includes("вес") ||
-    lower.includes("порц");
-  if (!hasDimensions) {
-    missingItems.push("Точные размеры / вес / количество не указаны в чате");
-  }
-
-  const mentionedMaterial = company.materials.find((m) =>
-    lower.includes(m.name.toLowerCase())
-  );
-  if (mentionedMaterial) {
-    confirmedItems.push(
-      `Упомянут материал: ${mentionedMaterial.name} (${
-        mentionedMaterial.inStock ? "в наличии" : "сейчас нет на складе"
-      })`
-    );
-  } else {
-    missingItems.push("Конкретный материал основы/начинки не указан");
-  }
-
-  const mentionedColor = company.colors.find((c) =>
-    lower.includes(c.name.toLowerCase())
-  );
-  if (mentionedColor) {
-    confirmedItems.push(
-      `Упомянут цвет/оформление: ${mentionedColor.name} (${
-        mentionedColor.inStock ? "в наличии" : "сейчас нет на складе"
-      })`
-    );
-  } else {
-    missingItems.push("Цвет / оформление не подтверждены");
-  }
-
-  const priceMatch = clientText.match(
-    /(\d[\d\s]{2,})\s*(₸|тг|тенге|₽|руб|\$)?/i
-  );
-  const parsedPrice = priceMatch
-    ? Number(priceMatch[1].replace(/\s+/g, ""))
-    : 0;
-
-  if (!parsedPrice) {
-    missingItems.push("Бюджет или согласованная цена не указаны");
-  }
-
-  const hasDeadline =
-    lower.includes("срок") ||
-    lower.includes("недел") ||
-    lower.includes("дн") ||
-    lower.includes("завтра") ||
-    lower.includes("сегодня") ||
-    lower.includes("дат");
-  if (!hasDeadline) {
-    missingItems.push("Конкретная дата или срок сдачи не названы");
-  }
-
-  const companyRules = [
-    `Радар цеха: ${company.radar}`,
-    company.fixPrice7Days ? "Правило компании: фиксация цены на 7 дней" : "",
-    company.stagePayment50 ? "Правило компании: оплата 50% / по этапам" : "",
-  ].filter(Boolean);
-
-  return {
-    title: clientText.slice(0, 64),
-    priceKzt: parsedPrice,
-    deadlineNote: hasDeadline ? "Упомянут в чате (уточнить дату)" : "Не указан",
-    confirmedItems,
-    missingItems,
-    companyRules,
-    source: "strict-local",
-  };
-}
-
-function buildHonestAnalystReply(
-  question: string,
-  company: CompanyProfile,
-  companyOrders: OrderRecord[],
-  messages: ChatMessage[]
-): string {
-  const q = question.trim().toLowerCase();
-  const totalSum = companyOrders.reduce(
-    (acc, o) => acc + (Number(o.priceKzt) || 0),
-    0
-  );
-  const missingStock = [
-    ...company.materials
-      .filter((m) => !m.inStock)
-      .map((m) => `материал «${m.name}»`),
-    ...company.colors.filter((c) => !c.inStock).map((c) => `цвет «${c.name}»`),
-  ];
-  const lastClientMsg = [...messages]
-    .reverse()
-    .find((m) => m.sender === "client")?.text;
-
-  if (/^(привет|здравствуй|салем|hi|hello)/i.test(q) && q.length < 35) {
-    return `Привет! Я готов ответить по компании «${company.name}». Сейчас заказов: ${companyOrders.length} на сумму ${totalSum.toLocaleString(
-      "ru-RU"
-    )} ₸, статус цеха: «${company.radar}». Спросите про описание витрины, склад, заказы или чего не хватает для расчёта.`;
-  }
-
-  if (q.includes("описан") || q.includes("витрин") || q.includes("настрой")) {
-    const desc = (company.description || "").trim();
-    return desc.length < 25
-      ? `По компании «${company.name}» описание пока пустое или короткое (${desc.length} симв.). Заполните его в разделе «Настройки компании»: укажите график работы, условия предоплаты и специализацию.`
-      : `Описание компании «${company.name}» заполнено (${desc.length} симв.): «${desc}». Позиций в меню: ${company.menuItems.length}, радар: «${company.radar}».`;
-  }
-
-  const lines: string[] = [];
-  lines.push(
-    `Ответ по вопросу «${question}» для «${company.name}»:\n• Заказов: ${companyOrders.length}, сумма по заказам: ${totalSum.toLocaleString(
-      "ru-RU"
-    )} ₸, радар цеха: «${company.radar}».`
-  );
-
-  if (missingStock.length > 0) {
-    lines.push(
-      `• По складу отмечены как отсутствующие: ${missingStock.join(", ")}.`
-    );
-  } else {
-    lines.push("• Отмеченные позиции по складу сейчас в наличии.");
-  }
-
-  if (lastClientMsg) {
-    lines.push(`• Последнее сообщение клиента в чате: «${lastClientMsg}».`);
-  }
-
-  lines.push(
-    "• Чего не хватает: фактические расходы на материалы, доставку и работу в заказах не занесены, поэтому чистую маржу я не выдумываю."
-  );
-
-  return lines.join("\n");
-}
-
-export default function WorkspacePage() {
-  const router = useRouter();
-  const [user, setUser] = useState<AuthUser>({
-    name: "Демо-Клиент",
-    email: "client@orderpilot.demo",
-    role: "client",
-  });
-
-  const [role, setRole] = useState<Role>("client");
-  const [darkTheme, setDarkTheme] = useState(true);
-  const [currency, setCurrency] = useState<Currency>("₸");
-
-  const [clientTab, setClientTab] = useState<"search" | "chats" | "orders">(
-    "search"
-  );
-const [companyTab, setCompanyTab] = useState<
-  | "dashboard"
-  | "showcase"
-  | "orders"
-  | "chat"
-  | "analysis"
-  | "settings"
->("dashboard");
-
-  const [companies, setCompanies] = useState<CompanyProfile[]>(INITIAL_COMPANIES);
-  const [activeCompanyId, setActiveCompanyId] = useState("comp-1");
-  const [modalCompanyId, setModalCompanyId] = useState<string | null>(null);
-  const [modalTab, setModalTab] = useState<
-    "menu" | "reviews" | "materials" | "calc"
-  >("menu");
-
-  const [searchQuery, setSearchQuery] = useState("");
-  const [cityFilter, setCityFilter] = useState("Все");
-  const [nicheFilter, setNicheFilter] = useState("Все");
-  const [maxPriceKzt, setMaxPriceKzt] = useState(500000);
-
-  const [tenderBrief, setTenderBrief] = useState(
-    "Шкаф 2.4м, кашемир, срок 2 недели"
-  );
-  const [tenderNotice, setTenderNotice] = useState("");
-
-  const [calcVolume, setCalcVolume] = useState(2);
-  const [calcUrgent, setCalcUrgent] = useState(false);
-  const [calcMaterial, setCalcMaterial] = useState("");
-  const [calcColor, setCalcColor] = useState("");
-
-  const [chatOrderLoading, setChatOrderLoading] = useState(false);
-  const [chatOrderCard, setChatOrderCard] = useState<ChatOrderCard | null>(null);
-  const [aiChatPrompt, setAiChatPrompt] = useState("");
-
-  const [analysisLoading, setAnalysisLoading] = useState(false);
-  const [analystQuestion, setAnalystQuestion] = useState("");
-  const [analystMessages, setAnalystMessages] = useState<AnalystChatMessage[]>([
-    {
-      id: "ai-welcome-1",
-      sender: "ai",
-      text: "Привет! Я отвечаю строго по реальным заказам, складу, статусу цеха, описанию компании и сообщениям чата. Если каких-то данных (например, фактических расходов или замеров) нет — скажу прямо, без выдумок.",
-      time: "сейчас",
-    },
-  ]);
-
-  const [chats, setChats] = useState<Record<string, ChatMessage[]>>({
-    "comp-1": [
-      {
-        id: "m-1",
-        sender: "company",
-        text: "Здравствуйте! Напишите размеры и цвет — сделаем расчёт и зафиксируем цену на 7 дней.",
-        time: "12:05",
-      },
-      {
-        id: "m-2",
-        sender: "client",
-        text: "Нужен шкаф 2.2м на 2.4м, цвет кашемир, бюджет около 290000 ₸.",
-        time: "12:07",
-      },
-    ],
-    "comp-2": [
-      {
-        id: "m-3",
-        sender: "company",
-        text: "Привет! Подскажите вес торта или количество порций, начинку и дату.",
-        time: "13:10",
-      },
-    ],
-    "comp-3": [],
-  });
-  const [chatInput, setChatInput] = useState("");
-
-  const [orders, setOrders] = useState<OrderRecord[]>([
+const initialData: WorkspaceData = {
+  companies: initialCompanies,
+  favorites: [],
+  orders: [
     {
       id: "ORD-201",
       companyId: "comp-1",
-      companyName: "Жихаз Шебері · Атырау",
-      title: "Шкаф-купе 2.4м Кашемир",
+      title: "Cashmere Sliding Wardrobe",
       priceKzt: 290000,
-      stage: "В работе",
+      paid: 145000,
+      stage: STAGES[3],
+      expenses: [
+        {
+          id: "e1",
+          name: "Materials",
+          amount: 110000,
+        },
+        {
+          id: "e2",
+          name: "Hardware",
+          amount: 25000,
+        },
+      ],
     },
-  ]);
+    {
+      id: "ORD-202",
+      companyId: "comp-1",
+      title: "Custom Kitchen",
+      priceKzt: 850000,
+      paid: 425000,
+      stage: STAGES[2],
+      expenses: [
+        {
+          id: "e3",
+          name: "MDF and fittings",
+          amount: 320000,
+        },
+      ],
+    },
+    {
+      id: "ORD-203",
+      companyId: "comp-1",
+      title: "Office Storage Cabinet",
+      priceKzt: 180000,
+      paid: 180000,
+      stage: STAGES[4],
+      expenses: [
+        {
+          id: "e4",
+          name: "Materials and labor",
+          amount: 115000,
+        },
+      ],
+    },
+  ],
+  messages: [
+    {
+      id: "m1",
+      companyId: "comp-1",
+      sender: "company",
+      text: "Welcome! What would you like us to create?",
+      time: "12:05",
+    },
+    {
+      id: "m2",
+      companyId: "comp-1",
+      sender: "client",
+      text: "I need a wardrobe, 240 cm wide, cashmere color. Budget: 290000 ₸. Delivery in 14 days.",
+      time: "12:07",
+    },
+  ],
+};
 
-  const [newItemName, setNewItemName] = useState("");
-  const [newItemSpec, setNewItemSpec] = useState("");
-  const [newItemDesc, setNewItemDesc] = useState("");
-  const [newItemPrice, setNewItemPrice] = useState("25000");
+const businessMenu: [Tab, string, string][] = [
+  ["dashboard", "Dashboard", "▦"],
+  ["orders", "Orders", "▤"],
+  ["messages", "Messages", "◯"],
+  ["store", "My Store", "◇"],
+  ["inventory", "Inventory", "□"],
+  ["finance", "Finance", "↗"],
+  ["analyst", "Business Analyst", "✦"],
+  ["subscription", "Subscription", "♢"],
+  ["settings", "Settings", "⚙"],
+];
 
-  const [templates, setTemplates] = useState<string[]>([
-    "Реквизиты для предоплаты отправлены в чат. Фиксация цены действует 7 дней.",
-    "Мастер готов выехать на замер завтра с 10:00 до 18:00 — какое время удобно?",
-  ]);
-  const [newTemplate, setNewTemplate] = useState("");
-  const [settingsSavedNotice, setSettingsSavedNotice] = useState("");
+const customerMenu: [Tab, string, string][] = [
+  ["marketplace", "Marketplace", "▦"],
+  ["favorites", "Favorites", "♡"],
+  ["messages", "Messages", "◯"],
+  ["orders", "My Orders", "▤"],
+  ["tender", "Smart Tender", "✦"],
+  ["settings", "Settings", "⚙"],
+];
+
+function getId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function totalExpenses(order: Order) {
+  return order.expenses.reduce(
+    (sum, expense) => sum + expense.amount,
+    0
+  );
+}
+
+export default function WorkspacePage() {
+  const [data, setData] = useState<WorkspaceData>(initialData);
+
+  const [ready, setReady] = useState(false);
+
+  const [role, setRole] = useState<Role>("client");
+
+  const [tab, setTab] = useState<Tab>("marketplace");
+
+  const [dark, setDark] = useState(true);
+
+  const [currency, setCurrency] = useState<Currency>("₸");
+
+  const [activeId, setActiveId] = useState("comp-1");
+
+  const [selectedId, setSelectedId] = useState<string | null>(
+    null
+  );
+
+  const [search, setSearch] = useState("");
+
+  const [category, setCategory] = useState("All");
+
+  const [city, setCity] = useState("All");
+
+  const [sort, setSort] = useState("Recommended");
+
+  const [maxPrice, setMaxPrice] = useState(1000000);
+
+  const [chat, setChat] = useState("");
+
+  const [draft, setDraft] = useState<{
+    title: string;
+    price: string;
+    details: string;
+  } | null>(null);
+
+  const [question, setQuestion] = useState("");
+
+  const [answer, setAnswer] = useState("");
+
+  const [tender, setTender] = useState("");
+
+  const [tenderCategory, setTenderCategory] =
+    useState("Furniture");
+
+  const [notice, setNotice] = useState("");
+
+  const [productName, setProductName] = useState("");
+
+  const [productPrice, setProductPrice] = useState("");
+
+  const [productDesc, setProductDesc] = useState("");
+
+  const [stockName, setStockName] = useState("");
+
+  const [expenseName, setExpenseName] = useState("");
+
+  const [expenseAmount, setExpenseAmount] = useState("");
+
+  const [financeId, setFinanceId] = useState("");
+
+  const [volume, setVolume] = useState(1);
+
+  const [urgent, setUrgent] = useState(false);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [storageError, setStorageError] = useState(false);
 
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
-      if (raw) {
-        const saved: AuthUser = JSON.parse(raw);
-        if (saved?.email && saved?.role) {
-          setUser(saved);
-          setRole(saved.role);
-          if (saved.companyId) {
-            setActiveCompanyId(saved.companyId);
-          }
+      const saved = localStorage.getItem(STORAGE_KEY);
+
+      if (saved) {
+        const parsed = JSON.parse(saved);
+
+        if (
+          Array.isArray(parsed.companies) &&
+          parsed.companies.length > 0 &&
+          Array.isArray(parsed.orders) &&
+          Array.isArray(parsed.messages) &&
+          Array.isArray(parsed.favorites)
+        ) {
+          setData(parsed);
         }
       }
+
+      const auth = JSON.parse(
+        localStorage.getItem(AUTH_KEY) || "{}"
+      );
+
+      if (auth.role === "company") {
+        setRole("company");
+        setTab("dashboard");
+
+        if (auth.companyId) {
+          setActiveId(auth.companyId);
+        }
+      }
+
+      const savedTheme = localStorage.getItem(
+        "orderpilot_theme"
+      );
+
+      if (savedTheme === "light") {
+        setDark(false);
+      }
     } catch {
-      // Игнорируем ошибку чтения localStorage
+      setStorageError(true);
     }
+
+    setReady(true);
   }, []);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (darkTheme) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-  }, [darkTheme]);
+    if (!ready) return;
 
-  // Создание чистого демо-аккаунта новой компании с нуля
-  const handleCreateBlankCompanyAccount = () => {
-    const newId = `comp-${Date.now()}`;
-    const blankCompany: CompanyProfile = {
-      id: newId,
-      name: "Новая мастерская (Демо)",
-      description: "",
-      city: "Атырау",
-      niche: "Мебель",
-      rating: 5.0,
-      reviewsCount: 0,
-      priceFromKzt: 50000,
-      unitLabel: "изделие",
-      responseBadge: "Ответ за ~15 мин",
-      radar: "Свободны — берём срочные заказы",
-      fixPrice7Days: true,
-      stagePayment50: true,
-      cover:
-        "https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=800&q=80",
-      menuItems: [],
-      materials: [{ name: "Базовый материал", inStock: true }],
-      colors: [{ name: "Базовый цвет", inStock: true }],
-      reviews: [],
-    };
-    setCompanies((prev) => [blankCompany, ...prev]);
-    setChats((prev) => ({ ...prev, [newId]: [] }));
-    setActiveCompanyId(newId);
-    setChatOrderCard(null);
-    setSettingsSavedNotice("");
-    setRole("company");
-    setCompanyTab("settings");
-  };
-
-  const handleLogout = () => {
     try {
-      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(data)
+      );
+
+      localStorage.setItem(
+        "orderpilot_theme",
+        dark ? "dark" : "light"
+      );
     } catch {
-      // Игнорируем ошибку очистки localStorage
+      setStorageError(true);
     }
-    router.push("/");
-  };
+  }, [data, ready, dark]);
 
-  const formatMoney = (kzt: number) => {
-    const converted = Math.round(kzt * RATES[currency]);
-    return `${converted.toLocaleString("ru-RU")} ${currency}`;
-  };
+  const company =
+    data.companies.find((item) => item.id === activeId) ||
+    data.companies[0];
 
-  const activeCompany = useMemo(
-    () => companies.find((c) => c.id === activeCompanyId) ?? companies[0],
-    [companies, activeCompanyId]
+  const selected = data.companies.find(
+    (item) => item.id === selectedId
   );
 
-  const modalCompany = useMemo(
-    () => companies.find((c) => c.id === modalCompanyId) ?? null,
-    [companies, modalCompanyId]
+  const companyOrders = data.orders.filter(
+    (order) => order.companyId === company.id
   );
 
-  const filteredCompanies = useMemo(() => {
-    return companies.filter((c) => {
-      const q = searchQuery.trim().toLowerCase();
-      if (q) {
-        const match =
-          c.name.toLowerCase().includes(q) ||
-          c.description.toLowerCase().includes(q) ||
-          c.city.toLowerCase().includes(q) ||
-          c.niche.toLowerCase().includes(q) ||
-          c.materials.some((m) => m.name.toLowerCase().includes(q)) ||
-          c.colors.some((col) => col.name.toLowerCase().includes(q)) ||
-          c.menuItems.some(
-            (item) =>
-              item.name.toLowerCase().includes(q) ||
-              item.description.toLowerCase().includes(q)
-          );
-        if (!match) return false;
-      }
-      if (cityFilter !== "Все" && c.city !== cityFilter) return false;
-      if (nicheFilter !== "Все" && c.niche !== nicheFilter) return false;
-      if (c.priceFromKzt > maxPriceKzt) return false;
-      return true;
-    });
-  }, [companies, searchQuery, cityFilter, nicheFilter, maxPriceKzt]);
+  const shownOrders =
+    role === "company" ? companyOrders : data.orders;
 
-  const openCompanyModal = (comp: CompanyProfile) => {
-    setModalCompanyId(comp.id);
-    setModalTab("menu");
-    setCalcVolume(comp.unitLabel === "изделие" ? 1 : 2);
-    setCalcUrgent(false);
-    setCalcMaterial(
-      comp.materials.find((m) => m.inStock)?.name ??
-        comp.materials[0]?.name ??
-        ""
-    );
-    setCalcColor(
-      comp.colors.find((c) => c.inStock)?.name ?? comp.colors[0]?.name ?? ""
-    );
-  };
+  const messages = data.messages.filter(
+    (message) => message.companyId === company.id
+  );
 
-  const sliderEstimate = useMemo(() => {
-    if (!modalCompany) return null;
-    const rawBase = modalCompany.priceFromKzt * calcVolume;
-    const urgentMultiplier = calcUrgent ? 1.2 : 1;
-    const totalPriceKzt = Math.round((rawBase * urgentMultiplier) / 500) * 500;
+  const menu =
+    role === "company" ? businessMenu : customerMenu;
 
-    const selectedMatObj = modalCompany.materials.find(
-      (m) => m.name === calcMaterial
-    );
-    const selectedColObj = modalCompany.colors.find(
-      (c) => c.name === calcColor
-    );
+  const activeLabel = menu.find(
+    (item) => item[0] === tab
+  )?.[1];
 
-    const isBusy =
-      modalCompany.radar === "Загружены на 90% — запись на следующий месяц";
-    const isFree = modalCompany.radar === "Свободны — берём срочные заказы";
-
-    const daysLabel = isBusy
-      ? "20–30 дней (запись на следующий месяц)"
-      : calcUrgent
-      ? isFree
-        ? "2–4 дня (срочный слот)"
-        : "5–7 дней (ускоренно)"
-      : isFree
-      ? "4–7 дней"
-      : "8–14 дней";
-
-    const volumeText =
-      modalCompany.unitLabel === "м²"
-        ? `площадь ${calcVolume} м²`
-        : modalCompany.unitLabel === "кг"
-        ? `вес ${calcVolume} кг`
-        : `количество ${calcVolume} шт.`;
-
-    const outOfStockWarnings = [
-      selectedMatObj && !selectedMatObj.inStock
-        ? `материал «${selectedMatObj.name}» сейчас отсутствует на складе`
-        : "",
-      selectedColObj && !selectedColObj.inStock
-        ? `цвет «${selectedColObj.name}» сейчас отсутствует на складе`
-        : "",
-    ].filter(Boolean);
-
-    const draftText = `Расчёт по калькулятору (${modalCompany.name}): ${volumeText}, материал: ${
-      calcMaterial || "на выбор"
-    }, цвет: ${calcColor || "на выбор"}, режим: ${
-      calcUrgent ? "срочный" : "обычный"
-    }. Ориентир: ${formatMoney(totalPriceKzt)}, срок: ${daysLabel}.`;
-
-    return {
-      totalPriceKzt,
-      daysLabel,
-      volumeText,
-      outOfStockWarnings,
-      draftText,
+  const money = (value: number) => {
+    const rates = {
+      "₸": 1,
+      "$": 0.0021,
+      "₽": 0.2,
     };
-  }, [modalCompany, calcVolume, calcUrgent, calcMaterial, calcColor, currency]);
 
-  const pushMessage = (
-    companyId: string,
-    sender: ChatMessage["sender"],
-    text: string
-  ) => {
-    const time = new Date().toLocaleTimeString("ru-RU", {
-      hour: "2-digit",
-      minute: "2-digit",
+    const result = Math.round(value * rates[currency]);
+
+    return `${result.toLocaleString("en-US")} ${currency}`;
+  };
+
+  const shell = dark
+    ? "bg-[#080A12] text-[#F8FAFC]"
+    : "bg-[#F5F7FB] text-zinc-900";
+
+  const card = dark
+    ? "bg-[#111421] border-white/[0.08]"
+    : "bg-white border-zinc-200";
+
+  const subtle = dark
+    ? "bg-white/[0.035] border-white/[0.07]"
+    : "bg-zinc-50 border-zinc-200";
+
+  const muted = dark ? "text-zinc-400" : "text-zinc-600";
+
+  const field = `min-w-0 rounded-xl border px-4 py-3 text-sm outline-none transition focus:border-violet-500 ${
+    dark
+      ? "bg-[#171B2A] border-white/10 text-white"
+      : "bg-white border-zinc-300 text-zinc-900"
+  }`;
+
+  const primary =
+    "cursor-pointer rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50";
+
+  const secondary = `cursor-pointer rounded-xl border px-4 py-3 text-sm font-medium transition hover:border-violet-500/50 ${subtle}`;
+
+  const panel = `rounded-2xl border p-5 sm:p-6 ${card}`;
+
+  const totalValue = companyOrders.reduce(
+    (sum, order) => sum + order.priceKzt,
+    0
+  );
+
+  const received = companyOrders.reduce(
+    (sum, order) => sum + order.paid,
+    0
+  );
+
+  const expenses = companyOrders.reduce(
+    (sum, order) => sum + totalExpenses(order),
+    0
+  );
+
+  const outstanding = companyOrders.reduce(
+    (sum, order) =>
+      sum + Math.max(0, order.priceKzt - order.paid),
+    0
+  );
+
+  const financeOrder =
+    companyOrders.find((order) => order.id === financeId) ||
+    companyOrders[0];
+
+  const categories = [
+    "All",
+    ...Array.from(
+      new Set(data.companies.map((c) => c.category))
+    ),
+  ];
+
+  const cities = [
+    "All",
+    ...Array.from(
+      new Set(data.companies.map((c) => c.city))
+    ),
+  ];
+
+  const filteredCompanies = data.companies
+    .filter((item) => {
+      const query = search.trim().toLowerCase();
+
+      const searchable = [
+        item.name,
+        item.description,
+        item.category,
+        item.city,
+        ...item.products.map((p) => p.name),
+        ...item.stock.map((s) => s.name),
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      return (
+        searchable.includes(query) &&
+        (category === "All" || item.category === category) &&
+        (city === "All" || item.city === city) &&
+        item.price <= maxPrice &&
+        (tab !== "favorites" ||
+          data.favorites.includes(item.id))
+      );
+    })
+    .sort((a, b) => {
+      if (sort === "Lowest price") return a.price - b.price;
+      if (sort === "Top rated") return b.rating - a.rating;
+      return 0;
     });
-    setChats((prev) => ({
+
+  function navigate(next: Tab) {
+    setTab(next);
+    setMenuOpen(false);
+    setNotice("");
+
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function switchRole() {
+    const next =
+      role === "client" ? "company" : "client";
+
+    setRole(next);
+
+    setDraft(null);
+    setAnswer("");
+    setChat("");
+
+    navigate(
+      next === "company" ? "dashboard" : "marketplace"
+    );
+
+    try {
+      localStorage.setItem(
+        AUTH_KEY,
+        JSON.stringify({
+          role: next,
+          name:
+            next === "company"
+              ? company.name
+              : "Demo Customer",
+          email:
+            next === "company"
+              ? "company@orderpilot.demo"
+              : "client@orderpilot.demo",
+          companyId:
+            next === "company" ? company.id : undefined,
+        })
+      );
+    } catch {
+      setStorageError(true);
+    }
+  }
+
+  function updateCompany(changes: Partial<Company>) {
+    setData((prev) => ({
       ...prev,
-      [companyId]: [
-        ...(prev[companyId] ?? []),
-        { id: `msg-${Date.now()}-${Math.random()}`, sender, text, time },
-      ],
+      companies: prev.companies.map((item) =>
+        item.id === company.id
+          ? { ...item, ...changes }
+          : item
+      ),
     }));
-  };
+  }
 
-  const handleBuildOrderCardFromChat = async () => {
-    const list = chats[activeCompany.id] ?? [];
-    setChatOrderLoading(true);
-    try {
-      const localCard = buildHonestCardFromMessages(activeCompany, list);
-      try {
-        const res = await fetch("/api/pilot", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: "chat_order",
-            strictFactualOnly: true,
-            company: activeCompany,
-            messages: list,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setChatOrderCard({
-            title: String(data.title || localCard.title),
-            priceKzt:
-              typeof data.priceKzt === "number"
-                ? data.priceKzt
-                : localCard.priceKzt,
-            deadlineNote: String(data.deadlineNote || localCard.deadlineNote),
-            confirmedItems:
-              Array.isArray(data.confirmedItems) &&
-              data.confirmedItems.length > 0
-                ? data.confirmedItems
-                : Array.isArray(data.checklist) && data.checklist.length > 0
-                ? data.checklist
-                : localCard.confirmedItems,
-            missingItems:
-              Array.isArray(data.missingItems) && data.missingItems.length > 0
-                ? data.missingItems
-                : localCard.missingItems,
-            companyRules:
-              Array.isArray(data.companyRules) && data.companyRules.length > 0
-                ? data.companyRules
-                : localCard.companyRules,
-            source: String(data.source || "api"),
-          });
-          return;
-        }
-      } catch {
-        // Фоллбэк на локальный разбор
-      }
-      setChatOrderCard(localCard);
-    } finally {
-      setChatOrderLoading(false);
-    }
-  };
+  function updateOrder(id: string, changes: Partial<Order>) {
+    setData((prev) => ({
+      ...prev,
+      orders: prev.orders.map((order) =>
+        order.id === id ? { ...order, ...changes } : order
+      ),
+    }));
+  }
 
-  const handleAskAiInOrderChat = (customPrompt?: string) => {
-    const query = (customPrompt ?? aiChatPrompt).trim();
-    const list = chats[activeCompany.id] ?? [];
-    const card = buildHonestCardFromMessages(activeCompany, list);
+  function favorite(id: string) {
+    setData((prev) => ({
+      ...prev,
+      favorites: prev.favorites.includes(id)
+        ? prev.favorites.filter((item) => item !== id)
+        : [...prev.favorites, id],
+    }));
+  }
 
-    const missingLine =
-      card.missingItems.length > 0
-        ? `В переписке ещё не уточнено: ${card.missingItems
-            .map((m) => m.toLowerCase())
-            .join("; ")}.`
-        : "Основные параметры из переписки указаны.";
+  function sendMessage(
+    text: string,
+    companyId = company.id,
+    sender: Message["sender"] = role
+  ) {
+    if (!text.trim()) return;
 
-    const replyText = query
-      ? `ИИ по чату (${query}): на основе сообщений клиента («${
-          [...list]
-            .reverse()
-            .find((m) => m.sender === "client")
-            ?.text.slice(0, 80) || "сообщений клиента пока нет"
-        }») — ${missingLine}`
-      : `ИИ проверил переписку: ${missingLine}`;
-
-    pushMessage(activeCompany.id, "ai", replyText);
-    if (!customPrompt) {
-      setAiChatPrompt("");
-    }
-  };
-
-  const handleSendAnalystQuestion = async (presetQuestion?: string) => {
-    const question = (presetQuestion ?? analystQuestion).trim();
-    if (!question) return;
-
-    const nowTime = new Date().toLocaleTimeString("ru-RU", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-    const userMsg: AnalystChatMessage = {
-      id: `u-${Date.now()}-${Math.random()}`,
-      sender: "user",
-      text: question,
-      time: nowTime,
+    const message: Message = {
+      id: getId(),
+      companyId,
+      sender,
+      text: text.trim(),
+      time: new Date().toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
     };
 
-    setAnalystMessages((prev) => [...prev, userMsg]);
-    if (!presetQuestion) {
-      setAnalystQuestion("");
-    }
-    setAnalysisLoading(true);
+    setData((prev) => ({
+      ...prev,
+      messages: [...prev.messages, message],
+    }));
 
-    try {
-      const companyOrders = orders.filter(
-        (o) => o.companyId === activeCompany.id
+    setChat("");
+  }
+
+  function openChat(id: string, text?: string) {
+    setActiveId(id);
+    setSelectedId(null);
+    setDraft(null);
+
+    if (text) sendMessage(text, id, "client");
+
+    navigate("messages");
+  }
+
+  function extractOrder() {
+    const text = messages
+      .filter((message) => message.sender === "client")
+      .slice(-5)
+      .map((message) => message.text)
+      .join(" ");
+
+    if (!text) {
+      setNotice("No customer messages to analyze.");
+      return;
+    }
+
+    const price =
+      text.match(
+        /(?:budget|price|cost)\s*[:=]?\s*([\d, ]+)\s*(?:₸|KZT|tenge)/i
+      ) ||
+      text.match(/([\d, ]+)\s*(?:₸|KZT|tenge)/i);
+
+    const dimensions =
+      text.match(/\d+(?:[.,]\d+)?\s*(?:cm|mm|kg|m)\b/gi) ||
+      [];
+
+    const deadline = text.match(
+      /\b(?:in|within)\s+\d+\s+(?:days?|weeks?|months?)/i
+    );
+
+    const details = [
+      dimensions.length
+        ? `Measurements: ${dimensions.join(", ")}`
+        : "Measurements need confirmation.",
+      deadline
+        ? `Requested deadline: ${deadline[0]}`
+        : "Deadline needs confirmation.",
+      price
+        ? "A possible budget was detected. Confirm the final price."
+        : "No KZT budget detected.",
+    ].join("\n");
+
+    const title =
+      text.match(
+        /\b(wardrobe|kitchen|cake|suit|table|cabinet|bouquet)\b/i
+      )?.[0] || "Custom order";
+
+    setDraft({
+      title: title.charAt(0).toUpperCase() + title.slice(1),
+      price: price
+        ? price[1].replace(/[,\s]/g, "")
+        : "",
+      details,
+    });
+  }
+
+  function createOrder() {
+    if (!draft || !draft.title.trim()) return;
+
+    const price = Number(draft.price);
+
+    if (!Number.isFinite(price) || price < 0) return;
+
+    const order: Order = {
+      id: `ORD-${Date.now().toString().slice(-7)}`,
+      title: draft.title.trim(),
+      companyId: company.id,
+      stage: STAGES[0],
+      priceKzt: price,
+      paid: 0,
+      expenses: [],
+    };
+
+    setData((prev) => ({
+      ...prev,
+      orders: [order, ...prev.orders],
+    }));
+
+    sendMessage(
+      `Order ${order.id} created: ${order.title}.`,
+      company.id,
+      "system"
+    );
+
+    setDraft(null);
+    navigate("orders");
+  }
+
+  function runAnalyst(custom?: string) {
+    const query = (custom || question).trim().toLowerCase();
+
+    if (!query) return;
+
+    const missing = company.stock
+      .filter((item) => !item.available)
+      .map((item) => item.name);
+
+    if (
+      query.includes("stock") ||
+      query.includes("inventory")
+    ) {
+      setAnswer(
+        missing.length
+          ? `Unavailable inventory: ${missing.join(", ")}.`
+          : "All listed inventory items are available."
       );
-      const fallbackText = buildHonestAnalystReply(
-        question,
-        activeCompany,
-        companyOrders,
-        chats[activeCompany.id] ?? []
+    } else if (
+      query.includes("profit") ||
+      query.includes("margin")
+    ) {
+      setAnswer(
+        `Total order value: ${money(totalValue)}\n` +
+          `Recorded expenses: ${money(expenses)}\n` +
+          `Estimated contribution: ${money(totalValue - expenses)}\n` +
+          `Estimated margin: ${
+            totalValue
+              ? (
+                  ((totalValue - expenses) / totalValue) *
+                  100
+                ).toFixed(1) + "%"
+              : "Not available"
+          }\n\n` +
+          "This is based on recorded order amounts and costs, not verified net profit."
       );
-
-      let replyText = fallbackText;
-      try {
-        const res = await fetch("/api/pilot", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: "ai_analysis",
-            strictFactualOnly: true,
-            question,
-            company: activeCompany,
-            orders: companyOrders,
-            messages: chats[activeCompany.id] ?? [],
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (typeof data.answer === "string" && data.answer.trim()) {
-            replyText = data.answer.trim();
-          }
-        }
-      } catch {
-        // Фоллбэк на локальный ответ без выдумок
-      }
-
-      setAnalystMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}-${Math.random()}`,
-          sender: "ai",
-          text: replyText,
-          time: new Date().toLocaleTimeString("ru-RU", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
-      ]);
-    } finally {
-      setAnalysisLoading(false);
-    }
-  };
-
-  const goToChat = (companyId: string, initialText?: string) => {
-    setActiveCompanyId(companyId);
-    setModalCompanyId(null);
-    setChatOrderCard(null);
-    if (initialText) {
-      pushMessage(companyId, "client", initialText);
-    }
-    if (role === "client") {
-      setClientTab("chats");
+    } else if (
+      query.includes("payment") ||
+      query.includes("debt") ||
+      query.includes("outstanding")
+    ) {
+      setAnswer(
+        `Payments received: ${money(received)}\n` +
+          `Outstanding order amounts: ${money(outstanding)}`
+      );
     } else {
-      setCompanyTab("chat");
-    }
-  };
-
-  const handleBlindTender = () => {
-    const clean = tenderBrief.trim();
-    if (!clean) return;
-    const targets = (
-      filteredCompanies.length > 0 ? filteredCompanies : companies
-    ).slice(0, 3);
-    targets.forEach((comp) => {
-      pushMessage(
-        comp.id,
-        "client",
-        `[Слепой тендер в 3 компании] Задача: ${clean}`
+      setAnswer(
+        `${company.name}\n\n` +
+          `Orders: ${companyOrders.length}\n` +
+          `Order value: ${money(totalValue)}\n` +
+          `Payments received: ${money(received)}\n` +
+          `Recorded costs: ${money(expenses)}\n` +
+          `Unavailable inventory items: ${missing.length}\n\n` +
+          "Ask about profit, payments or inventory for a more specific breakdown."
       );
-    });
-    if (targets[0]) {
-      setActiveCompanyId(targets[0].id);
     }
-    setTenderNotice(
-      `Запрос отправлен в ${targets.length} компании: ${targets
-        .map((c) => c.name)
-        .join(", ")}.`
-    );
-  };
 
-  const handleCreateOrderFromCard = () => {
-    const lastClientText =
-      [...(chats[activeCompany.id] ?? [])]
-        .reverse()
-        .find((m) => m.sender === "client")
-        ?.text.slice(0, 60) || "Черновик заказа из чата";
+    setQuestion("");
+  }
 
-    const cardTitle =
-      chatOrderCard && chatOrderCard.title !== "Данных от клиента пока нет"
-        ? chatOrderCard.title
-        : lastClientText;
-    const cardPrice = chatOrderCard?.priceKzt || 0;
+  function createBlankCompany() {
+    const id = getId();
 
-    const created: OrderRecord = {
-      id: `ORD-${201 + orders.length}`,
-      companyId: activeCompany.id,
-      companyName: activeCompany.name,
-      title: cardTitle,
-      priceKzt: cardPrice,
-      stage: "Заявка принята",
+    const newCompany: Company = {
+      id,
+      name: "My New Business",
+      description: "",
+      category: "Furniture",
+      city: "Atyrau",
+      image: initialCompanies[0].image,
+      price: 50000,
+      unit: "item",
+      status: "Available now",
+      rating: 0,
+      products: [],
+      stock: [],
     };
-    setOrders((prev) => [created, ...prev]);
-    pushMessage(
-      activeCompany.id,
-      "system",
-      `Оформлен черновик заказа ${created.id}: «${created.title}» (${
-        created.priceKzt > 0
-          ? formatMoney(created.priceKzt)
-          : "сумма не указана — уточнить"
-      }).`
-    );
-    setChatOrderCard(null);
-    setCompanyTab("orders");
-  };
 
-  const handleStageChange = (orderId: string, stage: OrderStage) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, stage } : o))
-    );
-  };
-
-  const handleReviewSubmit = (
-    orderId: string,
-    companyId: string,
-    score: number,
-    feedback: string
-  ) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId ? { ...o, score, feedback: feedback.trim() } : o
-      )
-    );
-    if (!feedback.trim()) return;
-    setCompanies((prev) =>
-      prev.map((c) => {
-        if (c.id !== companyId) return c;
-        const updatedReviews = [
-          {
-            id: `rev-${Date.now()}`,
-            author: user.name || "Клиент (заказ)",
-            rating: score,
-            comment: feedback.trim(),
-          },
-          ...c.reviews,
-        ];
-        const avg =
-          updatedReviews.reduce((acc, r) => acc + r.rating, 0) /
-          updatedReviews.length;
-        return {
-          ...c,
-          reviews: updatedReviews,
-          reviewsCount: updatedReviews.length,
-          rating: Number(avg.toFixed(1)),
-        };
-      })
-    );
-  };
-
-  const updateActiveCompany = (
-    updater: (c: CompanyProfile) => CompanyProfile
-  ) => {
-    setCompanies((prev) =>
-      prev.map((c) => (c.id === activeCompany.id ? updater(c) : c))
-    );
-  };
-
-  const toggleStockItem = (kind: "materials" | "colors", idx: number) => {
-    updateActiveCompany((c) => {
-      const copy = [...c[kind]];
-      copy[idx] = { ...copy[idx], inStock: !copy[idx].inStock };
-      return { ...c, [kind]: copy };
-    });
-  };
-
-  const handleAddMenuItem = () => {
-    const price = Number(newItemPrice);
-    if (!newItemName.trim() || !price) return;
-    updateActiveCompany((c) => ({
-      ...c,
-      menuItems: [
-        ...c.menuItems,
-        {
-          id: `m-item-${Date.now()}`,
-          name: newItemName.trim(),
-          spec: newItemSpec.trim() || `от 1 ${c.unitLabel}`,
-          description:
-            newItemDesc.trim() || "Позиция из меню / каталога компании на заказ.",
-          priceKzt: price,
-          image: c.cover,
-        },
-      ],
+    setData((prev) => ({
+      ...prev,
+      companies: [...prev.companies, newCompany],
     }));
-    setNewItemName("");
-    setNewItemSpec("");
-    setNewItemDesc("");
-  };
 
-  const handleMenuItemPriceChange = (itemId: string, priceKzt: number) => {
-    updateActiveCompany((c) => ({
-      ...c,
-      menuItems: c.menuItems.map((m) =>
-        m.id === itemId ? { ...m, priceKzt: Math.max(0, priceKzt) } : m
-      ),
-    }));
-  };
+    setActiveId(id);
+    setRole("company");
+    setDraft(null);
+    setAnswer("");
 
-  const handleRemoveMenuItem = (itemId: string) => {
-    updateActiveCompany((c) => ({
-      ...c,
-      menuItems: c.menuItems.filter((m) => m.id !== itemId),
-    }));
-  };
+    navigate("settings");
+  }
 
-  const currentChatMessages = chats[activeCompany.id] ?? [];
-  const activeCompanyOrders = useMemo(
-    () => orders.filter((o) => o.companyId === activeCompany.id),
-    [orders, activeCompany.id]
-  );
-  const confirmedOrdersSumKzt = useMemo(
-    () =>
-      activeCompanyOrders.reduce(
-        (acc, o) => acc + (Number(o.priceKzt) || 0),
-        0
-      ),
-    [activeCompanyOrders]
-  );
-
-const shellBg = darkTheme
-  ? "bg-[#080A12] text-[#F8FAFC]"
-  : "bg-[#F6F7FB] text-[#111827]";
-
-const sidebarBg = darkTheme
-  ? "bg-[#0C0F19] border-white/[0.07]"
-  : "bg-white border-zinc-200";
-
-const cardBg = darkTheme
-  ? "bg-[#111421] border-white/[0.08]"
-  : "bg-white border-zinc-200";
-
-const inputBg = darkTheme
-  ? "bg-[#171B2A] border-white/10 text-zinc-100"
-  : "bg-zinc-50 border-zinc-200 text-zinc-900";
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080A12] text-white">
+        <div className="animate-pulse text-xl font-bold text-violet-400">
+          OrderPilot
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className={darkTheme ? "dark" : ""}>
-<div
-  lang="en"
-  className={`flex min-h-screen flex-col transition-colors lg:flex-row ${shellBg}`}
->        {/* Левый сайдбар */}
+    <div
+      lang="en"
+      className={`min-h-screen font-sans ${shell}`}
+    >
+      <div className="flex min-h-screen">
+        {/* MOBILE OVERLAY */}
+
+        {menuOpen && (
+          <button
+            aria-label="Close navigation"
+            onClick={() => setMenuOpen(false)}
+            className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          />
+        )}
+
+        {/* SIDEBAR */}
+
         <aside
-          className={`flex w-full shrink-0 flex-col justify-between gap-5 border-b p-4 transition-colors lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5 ${sidebarBg}`}
+          className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col overflow-y-auto border-r p-5 transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${
+            menuOpen
+              ? "translate-x-0"
+              : "-translate-x-full"
+          } ${
+            dark
+              ? "border-white/[0.07] bg-[#0C0F19]"
+              : "border-zinc-200 bg-white"
+          }`}
         >
-          <div className="space-y-6">
-            <div>
-              <div className="text-xl font-bold tracking-tight text-violet-500">
-                OrderPilot
+          <Link
+            href="/"
+            className="mb-8 flex items-center gap-3"
+          >
+            <Image
+              src="/orderpilot.svg"
+              width={35}
+              height={35}
+              alt="OrderPilot"
+            />
+
+            <span className="text-xl font-bold tracking-tight">
+              OrderPilot
+            </span>
+          </Link>
+
+          <div
+            className={`mb-7 rounded-2xl border p-3 ${subtle}`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600 font-bold text-white">
+                {role === "company"
+                  ? company.name.charAt(0)
+                  : "D"}
               </div>
-              <div className="text-xs opacity-60 mt-0.5">
-                {role === "client" ? "Кабинет клиента" : "Кабинет компании"}
-              </div>
-              <div className="mt-1 truncate text-xs font-medium text-violet-400">
-                {role === "client" ? user.name : activeCompany.name}
+
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">
+                  {role === "company"
+                    ? company.name
+                    : "Demo Customer"}
+                </p>
+
+                <p className={`mt-1 text-xs ${muted}`}>
+                  {role === "company"
+                    ? "Business workspace"
+                    : "Customer workspace"}
+                </p>
               </div>
             </div>
-
-            {role === "client" ? (
-              <nav className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setClientTab("search")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    clientTab === "search"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Поиск и витрина
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setClientTab("chats")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    clientTab === "chats"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Чаты
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setClientTab("orders")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    clientTab === "orders"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Мои заказы
-                </button>
-              </nav>
-            ) : (
-              <nav className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setCompanyTab("showcase")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    companyTab === "showcase"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Меню, цены и склад
-                </button>
-                <button
-  type="button"
-  onClick={() => setCompanyTab("dashboard")}
-  className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${
-    companyTab === "dashboard"
-      ? "bg-violet-600 text-white shadow-lg shadow-violet-600/15"
-      : "opacity-75 hover:bg-violet-500/10 hover:opacity-100"
-  }`}
->
-  <svg
-    width="19"
-    height="19"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-  >
-    <rect x="3" y="3" width="7" height="7" rx="2" />
-    <rect x="14" y="3" width="7" height="7" rx="2" />
-    <rect x="3" y="14" width="7" height="7" rx="2" />
-    <rect x="14" y="14" width="7" height="7" rx="2" />
-  </svg>
-
-  Dashboard
-</button>
-                <button
-                  type="button"
-                  onClick={() => setCompanyTab("orders")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    companyTab === "orders"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Заказы и этапы
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompanyTab("chat")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    companyTab === "chat"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Чат и ИИ-заказ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompanyTab("analysis")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    companyTab === "analysis"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  ИИ-анализ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompanyTab("settings")}
-                  className={`w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
-                    companyTab === "settings"
-                      ? "bg-violet-600 text-white"
-                      : "opacity-75 hover:opacity-100 hover:bg-violet-600/10"
-                  }`}
-                >
-                  Настройки компании
-                </button>
-              </nav>
-            )}
           </div>
 
-          <div className="space-y-2 pt-4 border-t border-violet-500/20">
+          <p
+            className={`mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] ${muted}`}
+          >
+            Workspace
+          </p>
+
+          <nav className="space-y-1">
+            {menu.map(([id, label, icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => navigate(id)}
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
+                  tab === id
+                    ? "bg-violet-600 text-white shadow-lg shadow-violet-600/15"
+                    : `${muted} hover:bg-violet-500/10 hover:text-violet-400`
+                }`}
+              >
+                <span className="w-5 text-center text-lg leading-none">
+                  {icon}
+                </span>
+
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="mt-auto space-y-3 pt-8">
+            {role === "company" && (
+              <button
+                onClick={() => navigate("subscription")}
+                className="w-full rounded-2xl border border-violet-500/25 bg-violet-500/10 p-4 text-left transition hover:bg-violet-500/20"
+              >
+                <p className="text-sm font-semibold text-violet-400">
+                  ✦ Explore Pro
+                </p>
+
+                <p className={`mt-1 text-xs leading-5 ${muted}`}>
+                  Discover advanced business tools.
+                </p>
+              </button>
+            )}
+
             <button
-              type="button"
-              onClick={() => setDarkTheme((v) => !v)}
-              className={`w-full rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${inputBg}`}
+              onClick={switchRole}
+              className={`${secondary} w-full`}
             >
-              {darkTheme ? "Светлый фон" : "Тёмный фон"}
+              ⇄ Switch to{" "}
+              {role === "company" ? "Customer" : "Business"}
             </button>
+
             <button
-              type="button"
-              onClick={() =>
-                setRole((r) => (r === "client" ? "company" : "client"))
-              }
-              className={`w-full rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer ${inputBg}`}
+              onClick={() => setDark(!dark)}
+              className={`w-full text-left text-sm ${muted} px-3 py-2`}
             >
-              Сменить роль ({role === "client" ? "→ Компания" : "→ Клиент"})
+              {dark ? "☀  Light mode" : "☾  Dark mode"}
             </button>
-            <button
-              type="button"
-              onClick={handleCreateBlankCompanyAccount}
-              className="w-full rounded-lg border border-violet-500/40 bg-violet-600/15 hover:bg-violet-600/25 text-violet-300 px-3 py-2 text-xs font-medium cursor-pointer"
-            >
-              + Чистый демо-аккаунт компании
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="w-full rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 px-3 py-2 text-xs font-medium cursor-pointer"
-            >
-              Выйти на лендинг
-            </button>
+
             <Link
               href="/"
-              className={`block w-full rounded-lg border px-3 py-2 text-xs opacity-75 hover:opacity-100 ${inputBg}`}
+              className={`block px-3 py-2 text-sm ${muted}`}
             >
-              ← Лендинг
+              ← Back to website
             </Link>
           </div>
         </aside>
 
-        {/* Основная область */}
-        <div className="min-w-0 flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs opacity-70">
-              {role === "client" ? "Client" : "Company"} /{" "}
-              <span className="font-semibold opacity-100">
-                {role === "client"
-                  ? clientTab === "search"
-                    ? "Поиск и витрина"
-                    : clientTab === "chats"
-                    ? "Чаты"
-                    : "Мои заказы"
-                  : companyTab === "dashboard"
-                  ? "Dashboard"
-                  : companyTab === "showcase"
-                  ? "Меню, цены и склад"
-                  : companyTab === "orders"
-                  ? "Заказы и этапы"
-                  : companyTab === "chat"
-                  ? "Чат и ИИ-заказ"
-                  : companyTab === "analysis"
-                  ? "ИИ-анализ"
-                  : "Настройки компании"}
-              </span>
-            </div>
+        {/* MAIN CONTENT */}
 
-            <div className="flex items-center gap-2">
-              <span
-                className={`rounded-lg border px-3 py-1 text-xs font-medium ${cardBg}`}
+        <main className="min-w-0 flex-1">
+          <header
+            className={`flex flex-wrap items-center justify-between gap-3 border-b px-4 py-5 sm:px-8 ${
+              dark ? "border-white/[0.07]" : "border-zinc-200"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setMenuOpen(true)}
+                className="text-2xl lg:hidden"
+                aria-label="Open navigation"
               >
-                Валюта: {currency}
-              </span>
-              <span className="rounded-lg border border-violet-500/30 bg-violet-500/15 text-violet-400 px-3 py-1 text-xs font-medium">
-                {role === "client" ? user.name : activeCompany.name} ·{" "}
-                {role === "client" ? "Customer" : "Business"}
-              </span>
-            </div>
-          </div>
+                ☰
+              </button>
 
-          {/* ================= КЛИЕНТ: ПОИСК И ВИТРИНА ================= */}
-          {role === "client" && clientTab === "search" && (
-            <div className="space-y-6">
-              <div
-                className={`rounded-xl border p-4 grid grid-cols-1 md:grid-cols-[1.5fr_1fr_1fr_1.2fr] gap-3 items-center ${cardBg}`}
-              >
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Поиск: город, ниша, торт, шкаф, цвет..."
-                  className={`rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                />
-                <select
-                  value={cityFilter}
-                  onChange={(e) => setCityFilter(e.target.value)}
-                  className={`rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                >
-                  <option value="Все">Город: Все</option>
-                  <option value="Атырау">Атырау</option>
-                  <option value="Алматы">Алматы</option>
-                  <option value="Астана">Астана</option>
-                </select>
-                <select
-                  value={nicheFilter}
-                  onChange={(e) => setNicheFilter(e.target.value)}
-                  className={`rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                >
-                  <option value="Все">Направление: Все</option>
-                  <option value="Мебель">Мебель</option>
-                  <option value="Кондитерская">Кондитерская</option>
-                  <option value="Швейный цех">Швейный цех</option>
-                </select>
-                <div
-                  className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${inputBg}`}
-                >
-                  <div>Цена от: до {formatMoney(maxPriceKzt)}</div>
-                  <input
-                    type="range"
-                    min={15000}
-                    max={500000}
-                    step={5000}
-                    value={maxPriceKzt}
-                    onChange={(e) => setMaxPriceKzt(Number(e.target.value))}
-                    className="w-full accent-violet-600 cursor-pointer"
-                  />
-                </div>
+              <div className={`text-sm ${muted}`}>
+                {role === "company"
+                  ? "Business"
+                  : "Customer"}
+
+                <span className="mx-2 opacity-50">/</span>
+
+                <span className="font-semibold">
+                  {activeLabel}
+                </span>
               </div>
+            </div>
 
-              <div
-                className={`rounded-xl border border-violet-500/30 p-4 space-y-3 ${cardBg}`}
+            <div className="flex items-center gap-3">
+              <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-500">
+                ● Demo
+              </span>
+
+              <select
+                aria-label="Currency"
+                value={currency}
+                onChange={(e) =>
+                  setCurrency(e.target.value as Currency)
+                }
+                className={`rounded-xl border px-3 py-2 text-xs ${card}`}
               >
+                <option value="₸">KZT ₸</option>
+                <option value="$">USD $</option>
+                <option value="₽">RUB ₽</option>
+              </select>
+
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-600 text-sm font-bold text-white">
+                {role === "company"
+                  ? company.name.charAt(0)
+                  : "D"}
+              </div>
+            </div>
+          </header>
+
+          <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
+            {storageError && (
+              <div className="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-500">
+                Browser storage is unavailable. Changes may
+                not persist after refreshing.
+              </div>
+            )}
+
+            {notice && (
+              <div className="rounded-xl border border-violet-500/20 bg-violet-500/10 p-4 text-sm text-violet-400">
+                {notice}
+              </div>
+            )}
+
+            {/* DASHBOARD */}
+
+            {tab === "dashboard" && role === "company" && (
+              <BusinessDashboard
+                companyName={company.name}
+                orders={companyOrders}
+                productsCount={company.products.length}
+                stockCount={
+                  company.stock.filter((s) => !s.available)
+                    .length
+                }
+                darkTheme={dark}
+                formatMoney={money}
+                onOrders={() => navigate("orders")}
+                onMessages={() => navigate("messages")}
+                onAnalytics={() => navigate("analyst")}
+                onStore={() => navigate("store")}
+              />
+            )}
+
+            {/* MARKETPLACE */}
+
+            {(tab === "marketplace" ||
+              tab === "favorites") && (
+              <>
                 <div>
-                  <div className="text-sm font-bold text-violet-400">
-                    Слепой тендер (запрос сразу в 3 компании)
-                  </div>
-                  <div className="text-xs opacity-70">
-                    Опишите задачу один раз — заявка уйдёт в 3 подходящие
-                    компании.
-                  </div>
+                  <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+                    {tab === "favorites"
+                      ? "Your favorites"
+                      : "What would you like to create?"}
+                  </h1>
+
+                  <p className={`mt-3 text-sm ${muted}`}>
+                    Discover businesses that bring your ideas
+                    to life.
+                  </p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2">
+
+                <div className="grid gap-3 md:grid-cols-[1fr_160px_170px]">
                   <input
-                    value={tenderBrief}
-                    onChange={(e) => setTenderBrief(e.target.value)}
-                    placeholder="Например: Торт 3 кг шоколадный или шкаф 2.4м кашемир"
-                    className={`flex-1 rounded-lg border px-3 py-2 text-xs ${inputBg}`}
+                    className={field}
+                    placeholder="Search businesses, products or materials..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    onClick={handleBlindTender}
-                    className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 text-xs font-semibold cursor-pointer shrink-0"
-                  >
-                    Отправить в 3 компании
-                  </button>
-                </div>
-                {tenderNotice && (
-                  <div className="text-xs text-emerald-400">{tenderNotice}</div>
-                )}
-              </div>
 
-              <div className="flex flex-col gap-4 max-w-4xl">
-                {filteredCompanies.map((comp) => (
-                  <div
-                    key={comp.id}
-                    onClick={() => openCompanyModal(comp)}
-                    className={`rounded-2xl border p-4 flex flex-col sm:flex-row gap-4 hover:border-violet-500 transition-colors cursor-pointer ${cardBg}`}
-                  >
-                    <div className="w-full sm:w-44 h-36 shrink-0 rounded-xl overflow-hidden bg-gray-800">
-                      <img
-                        src={comp.cover}
-                        alt={comp.name}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-bold">{comp.name}</h3>
-                          <span className="rounded-full bg-violet-600/20 text-violet-300 px-2.5 py-0.5 text-[11px] font-medium">
-                            {comp.responseBadge}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 text-xs opacity-70">
-                          <span>{comp.city}</span>
-                          <span>·</span>
-                          <span>{comp.niche}</span>
-                          <span>·</span>
-                          <span className="font-semibold text-amber-400">
-                            ★ {comp.rating.toFixed(1)} ({comp.reviewsCount})
-                          </span>
-                          <span>·</span>
-                          <span>позиций в меню: {comp.menuItems.length}</span>
-                        </div>
-
-                        <p className="text-xs opacity-80 line-clamp-2">
-                          {comp.description || "Описание пока не заполнено"}
-                        </p>
-
-                        <div className="text-xs font-medium text-violet-400">
-                          Радар цеха: {comp.radar}
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {comp.fixPrice7Days && (
-                            <span className="rounded-md bg-emerald-500/15 text-emerald-400 px-2 py-0.5 text-[11px]">
-                              Фиксация цены 7 дней
-                            </span>
-                          )}
-                          {comp.stagePayment50 && (
-                            <span className="rounded-md bg-sky-500/15 text-sky-400 px-2 py-0.5 text-[11px]">
-                              Предоплата 50% / по этапам
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1">
-                        <div className="text-sm font-bold">
-                          цена от {formatMoney(comp.priceFromKzt)}{" "}
-                          <span className="text-xs font-normal opacity-60">
-                            / {comp.unitLabel}
-                          </span>
-                        </div>
-                        <span className="text-xs font-semibold text-violet-400">
-                          Открыть меню и калькулятор →
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ================= КЛИЕНТ: ЧАТЫ ================= */}
-          {role === "client" && clientTab === "chats" && (
-            <div
-              className={`grid grid-cols-1 md:grid-cols-[260px_1fr] rounded-2xl border overflow-hidden min-h-[460px] ${cardBg}`}
-            >
-              <div className="border-r border-violet-500/20 divide-y divide-violet-500/10">
-                {companies.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setActiveCompanyId(c.id)}
-                    className={`w-full p-3.5 text-left cursor-pointer ${
-                      activeCompany.id === c.id
-                        ? "bg-violet-600/20"
-                        : "hover:bg-violet-600/10"
-                    }`}
-                  >
-                    <div className="text-xs font-bold">{c.name}</div>
-                    <div className="text-[11px] opacity-65 truncate mt-0.5">
-                      {(chats[c.id] ?? []).slice(-1)[0]?.text ||
-                        "Начать переписку"}
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-col justify-between p-4 gap-4">
-                <div className="border-b border-violet-500/20 pb-2.5">
-                  <div className="text-sm font-bold">{activeCompany.name}</div>
-                  <div className="text-[11px] opacity-70">
-                    {activeCompany.radar}
-                    {activeCompany.fixPrice7Days
-                      ? " · Цена фиксируется на 7 дней"
-                      : ""}
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-2.5 overflow-y-auto max-h-80">
-                  {currentChatMessages.length === 0 ? (
-                    <div className="text-xs opacity-60 py-8 text-center">
-                      Сообщений пока нет. Напишите детали заказа компании.
-                    </div>
-                  ) : (
-                    currentChatMessages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`max-w-lg rounded-xl px-3.5 py-2 text-xs ${
-                          m.sender === "client"
-                            ? "ml-auto bg-violet-600 text-white"
-                            : m.sender === "system"
-                            ? "mx-auto bg-amber-500/20 text-amber-300"
-                            : `mr-auto border ${inputBg}`
-                        }`}
-                      >
-                        <div>{m.text}</div>
-                        <div className="text-[10px] opacity-70 mt-1 text-right">
-                          {m.time}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="flex gap-2 pt-2 border-t border-violet-500/20">
-                  <input
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && chatInput.trim()) {
-                        pushMessage(activeCompany.id, "client", chatInput);
-                        setChatInput("");
-                      }
-                    }}
-                    placeholder="Напишите сообщение компании..."
-                    className={`flex-1 rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!chatInput.trim()) return;
-                      pushMessage(activeCompany.id, "client", chatInput);
-                      setChatInput("");
-                    }}
-                    className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-                  >
-                    Отправить
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ================= КЛИЕНТ: МОИ ЗАКАЗЫ ================= */}
-          {role === "client" && clientTab === "orders" && (
-            <div className="space-y-4 max-w-4xl">
-              {orders.map((ord) => {
-                const currentIdx = STAGES.indexOf(ord.stage);
-                return (
-                  <div
-                    key={ord.id}
-                    className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-bold">
-                          {ord.id} · {ord.title}
-                        </div>
-                        <div className="text-xs opacity-70">
-                          {ord.companyName} ·{" "}
-                          {ord.priceKzt > 0
-                            ? formatMoney(ord.priceKzt)
-                            : "Сумма уточняется"}
-                        </div>
-                      </div>
-                      <span className="rounded-full bg-violet-600/20 text-violet-300 px-3 py-1 text-xs font-semibold">
-                        {ord.stage}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
-                      {STAGES.map((st, idx) => {
-                        const active = idx <= currentIdx;
-                        return (
-                          <div
-                            key={st}
-                            className={`rounded-lg border px-2.5 py-2 text-[11px] font-medium ${
-                              active
-                                ? "border-violet-500 bg-violet-600/20 text-violet-200"
-                                : "border-violet-500/15 opacity-45"
-                            }`}
-                          >
-                            {idx + 1}. {st}
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="pt-3 border-t border-violet-500/20 space-y-2">
-                      <div className="text-xs font-semibold">
-                        Оценка выполненного заказа (1–5) и отзыв:
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <button
-                            key={star}
-                            type="button"
-                            onClick={() =>
-                              handleReviewSubmit(
-                                ord.id,
-                                ord.companyId,
-                                star,
-                                ord.feedback || ""
-                              )
-                            }
-                            className={`rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer ${
-                              ord.score === star
-                                ? "bg-amber-500 text-white"
-                                : `border ${inputBg}`
-                            }`}
-                          >
-                            ★ {star}
-                          </button>
-                        ))}
-                        <input
-                          defaultValue={ord.feedback || ""}
-                          onBlur={(e) =>
-                            handleReviewSubmit(
-                              ord.id,
-                              ord.companyId,
-                              ord.score || 5,
-                              e.target.value
-                            )
-                          }
-                          placeholder="Короткий отзыв о работе..."
-                          className={`flex-1 min-w-[200px] rounded-lg border px-3 py-1.5 text-xs ${inputBg}`}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-{/* BUSINESS DASHBOARD */}
-
-{role === "company" && companyTab === "dashboard" && (
-  <BusinessDashboard
-    companyName={activeCompany.name}
-    orders={activeCompanyOrders}
-    productsCount={activeCompany.menuItems.length}
-    stockCount={
-      activeCompany.materials.filter(
-        (item) => !item.inStock
-      ).length +
-      activeCompany.colors.filter(
-        (item) => !item.inStock
-      ).length
-    }
-    darkTheme={darkTheme}
-    formatMoney={formatMoney}
-    onOrders={() => setCompanyTab("orders")}
-    onMessages={() => setCompanyTab("chat")}
-    onAnalytics={() => setCompanyTab("analysis")}
-    onStore={() => setCompanyTab("showcase")}
-  />
-)}
-          {/* ================= КОМПАНИЯ: МЕНЮ, ЦЕНЫ И СКЛАД ================= */}
-          {role === "company" && companyTab === "showcase" && (
-            <div className="space-y-6 max-w-4xl">
-              <div className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold">
-                    Меню / каталог товаров, цены и радар цеха
-                  </h2>
                   <select
-                    value={activeCompany.id}
-                    onChange={(e) => setActiveCompanyId(e.target.value)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs ${inputBg}`}
+                    className={field}
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
                   >
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    {cities.map((item) => (
+                      <option key={item} value={item}>
+                        {item === "All" ? "All cities" : item}
                       </option>
                     ))}
                   </select>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="space-y-1 text-xs">
-                    <span className="opacity-70">Статус радара цеха</span>
-                    <select
-                      value={activeCompany.radar}
-                      onChange={(e) =>
-                        updateActiveCompany((c) => ({
-                          ...c,
-                          radar: e.target.value as LoadRadar,
-                        }))
-                      }
-                      className={`w-full rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                    >
-                      <option value="Свободны — берём срочные заказы">
-                        Свободны — берём срочные заказы
-                      </option>
-                      <option value="Обычный режим (7–14 дней)">
-                        Обычный режим (7–14 дней)
-                      </option>
-                      <option value="Загружены на 90% — запись на следующий месяц">
-                        Загружены на 90% — запись на следующий месяц
-                      </option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs">
-                    <span className="opacity-70">
-                      Базовый прайс «цена от» (₸ за {activeCompany.unitLabel})
-                    </span>
-                    <input
-                      type="number"
-                      value={activeCompany.priceFromKzt}
-                      onChange={(e) =>
-                        updateActiveCompany((c) => ({
-                          ...c,
-                          priceFromKzt: Number(e.target.value) || 0,
-                        }))
-                      }
-                      className={`w-full rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                    />
-                  </label>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <div className="text-xs font-bold">
-                    Позиции в меню / ассортименте:
-                  </div>
-                  {activeCompany.menuItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${inputBg}`}
-                    >
-                      <div className="space-y-0.5">
-                        <div className="font-bold">
-                          {item.name}{" "}
-                          <span className="font-normal opacity-65">
-                            ({item.spec})
-                          </span>
-                        </div>
-                        <div className="opacity-75">{item.description}</div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <input
-                          type="number"
-                          value={item.priceKzt}
-                          onChange={(e) =>
-                            handleMenuItemPriceChange(
-                              item.id,
-                              Number(e.target.value)
-                            )
-                          }
-                          className={`w-28 rounded-lg border px-2.5 py-1.5 text-xs ${cardBg}`}
-                        />
-                        <span className="opacity-70">₸</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveMenuItem(item.id)}
-                          className="rounded-lg border border-rose-500/40 text-rose-400 px-2.5 py-1.5 cursor-pointer"
-                        >
-                          Удалить
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-3 border-t border-violet-500/20 space-y-2 text-xs">
-                  <div className="font-bold">
-                    Добавить позицию в меню / каталог:
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      value={newItemName}
-                      onChange={(e) => setNewItemName(e.target.value)}
-                      placeholder="Название позиции"
-                      className={`rounded-lg border px-3 py-2 ${inputBg}`}
-                    />
-                    <input
-                      value={newItemSpec}
-                      onChange={(e) => setNewItemSpec(e.target.value)}
-                      placeholder="Вес / размер"
-                      className={`rounded-lg border px-3 py-2 ${inputBg}`}
-                    />
-                    <input
-                      type="number"
-                      value={newItemPrice}
-                      onChange={(e) => setNewItemPrice(e.target.value)}
-                      placeholder="Цена в ₸"
-                      className={`rounded-lg border px-3 py-2 ${inputBg}`}
-                    />
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      value={newItemDesc}
-                      onChange={(e) => setNewItemDesc(e.target.value)}
-                      placeholder="Краткое описание состава или характеристик..."
-                      className={`flex-1 rounded-lg border px-3 py-2 ${inputBg}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddMenuItem}
-                      className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 font-semibold cursor-pointer shrink-0"
-                    >
-                      + Добавить в меню
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}>
-                <div className="text-sm font-bold">
-                  Наличие на складе (клиент видит это в калькуляторе и вкладке
-                  наличия)
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="space-y-2">
-                    <div className="font-semibold opacity-70">Материалы</div>
-                    {activeCompany.materials.map((m, idx) => (
-                      <label
-                        key={m.name}
-                        className={`flex items-center justify-between rounded-lg border px-3 py-2 cursor-pointer ${inputBg}`}
-                      >
-                        <span>{m.name}</span>
-                        <input
-                          type="checkbox"
-                          checked={m.inStock}
-                          onChange={() => toggleStockItem("materials", idx)}
-                          className="accent-violet-600"
-                        />
-                      </label>
-                    ))}
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="font-semibold opacity-70">Цвета</div>
-                    {activeCompany.colors.map((col, idx) => (
-                      <label
-                        key={col.name}
-                        className={`flex items-center justify-between rounded-lg border px-3 py-2 cursor-pointer ${inputBg}`}
-                      >
-                        <span>{col.name}</span>
-                        <input
-                          type="checkbox"
-                          checked={col.inStock}
-                          onChange={() => toggleStockItem("colors", idx)}
-                          className="accent-violet-600"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ================= КОМПАНИЯ: ЗАКАЗЫ И ЭТАПЫ ================= */}
-          {role === "company" && companyTab === "orders" && (
-            <div className="space-y-3 max-w-4xl">
-              {orders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardBg}`}
-                >
-                  <div>
-                    <div className="text-sm font-bold">
-                      {ord.id} · {ord.title}
-                    </div>
-                    <div className="text-xs opacity-70">
-                      {ord.companyName} ·{" "}
-                      {ord.priceKzt > 0
-                        ? formatMoney(ord.priceKzt)
-                        : "Сумма уточняется"}
-                    </div>
-                  </div>
                   <select
-                    value={ord.stage}
-                    onChange={(e) =>
-                      handleStageChange(ord.id, e.target.value as OrderStage)
-                    }
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${inputBg}`}
+                    className={field}
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
                   >
-                    {STAGES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
+                    <option>Recommended</option>
+                    <option>Top rated</option>
+                    <option>Lowest price</option>
                   </select>
                 </div>
-              ))}
-            </div>
-          )}
-
-          {/* ================= КОМПАНИЯ: ЧАТ И ИИ-КАРТОЧКА ЗАКАЗА ================= */}
-          {role === "company" && companyTab === "chat" && (
-            <div className="space-y-4 max-w-4xl">
-              <div className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-500/20 pb-3">
-                  <div>
-                    <div className="text-sm font-bold">
-                      Чат с клиентом и ИИ-помощник · {activeCompany.name}
-                    </div>
-                    <div className="text-[11px] opacity-70">
-                      Черновик собирается только из слов клиента и правил цеха —
-                      без выдуманных деталей
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleAskAiInOrderChat(
-                          "Какие данные ещё не написал клиент?"
-                        )
-                      }
-                      className="rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                    >
-                      ИИ: что уточнить
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleBuildOrderCardFromChat}
-                      disabled={chatOrderLoading}
-                      className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-                    >
-                      {chatOrderLoading
-                        ? "ИИ проверяет..."
-                        : "ИИ: собрать карточку заказа"}
-                    </button>
-                  </div>
-                </div>
-
-                {chatOrderCard && (
-                  <div className="rounded-xl border border-violet-500/40 bg-violet-600/10 p-4 space-y-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-bold text-sm text-violet-300">
-                        Черновик заказа: {chatOrderCard.title}
-                      </div>
-                      <div className="font-bold text-emerald-400">
-                        {chatOrderCard.priceKzt > 0
-                          ? `Упомянуто в чате: ~${formatMoney(
-                              chatOrderCard.priceKzt
-                            )}`
-                          : "Сумма не указана"}{" "}
-                        · Срок: {chatOrderCard.deadlineNote}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="font-semibold text-zinc-200">
-                        Подтверждено в переписке:
-                      </div>
-                      <ul className="list-disc list-inside space-y-1 opacity-90">
-                        {chatOrderCard.confirmedItems.map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {chatOrderCard.missingItems.length > 0 && (
-                      <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 space-y-1 text-amber-200">
-                        <div className="font-semibold">
-                          Не хватает в сообщениях клиента (не выдумано):
-                        </div>
-                        <ul className="list-disc list-inside space-y-0.5">
-                          {chatOrderCard.missingItems.map((miss, i) => (
-                            <li key={i}>{miss}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {chatOrderCard.companyRules.length > 0 && (
-                      <div className="text-[11px] opacity-75">
-                        Условия мастерской:{" "}
-                        {chatOrderCard.companyRules.join(" · ")}
-                      </div>
-                    )}
-
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleCreateOrderFromCard}
-                        className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 font-semibold cursor-pointer"
-                      >
-                        Создать заказ в трекере
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setChatOrderCard(null)}
-                        className="opacity-70 hover:opacity-100 px-2 py-1 cursor-pointer"
-                      >
-                        Скрыть
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 <div className="flex flex-wrap gap-2">
-                  {templates.map((tpl, idx) => (
+                  {categories.map((item) => (
                     <button
-                      key={idx}
-                      type="button"
-                      onClick={() =>
-                        pushMessage(activeCompany.id, "company", tpl)
+                      key={item}
+                      onClick={() => setCategory(item)}
+                      className={
+                        category === item
+                          ? primary
+                          : secondary
                       }
-                      className="rounded-lg border border-violet-500/30 bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 px-3 py-1.5 text-xs text-left cursor-pointer"
                     >
-                      Шаблон #{idx + 1}: {tpl.slice(0, 40)}…
+                      {item}
                     </button>
                   ))}
                 </div>
 
-                <div className="space-y-2 max-h-72 overflow-y-auto">
-                  {currentChatMessages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`max-w-lg rounded-xl px-3.5 py-2 text-xs ${
-                        m.sender === "company"
-                          ? "ml-auto bg-violet-600 text-white"
-                          : m.sender === "ai"
-                          ? "mr-auto border border-violet-500/40 bg-violet-500/15 text-violet-100"
-                          : m.sender === "system"
-                          ? "mx-auto bg-amber-500/20 text-amber-300"
-                          : `mr-auto border ${inputBg}`
-                      }`}
-                    >
-                      {m.sender === "ai" && (
-                        <div className="text-[10px] font-semibold text-violet-300 mb-0.5">
-                          ИИ-помощник
-                        </div>
-                      )}
-                      <div>{m.text}</div>
-                      <div className="text-[10px] opacity-70 mt-1 text-right">
-                        {m.time}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className={`text-sm ${muted}`}>
+                    Starting price up to {money(maxPrice)}
+                  </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <div className="flex gap-2">
-                    <input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && chatInput.trim()) {
-                          pushMessage(activeCompany.id, "company", chatInput);
-                          setChatInput("");
-                        }
-                      }}
-                      placeholder="Ответить клиенту..."
-                      className={`flex-1 rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!chatInput.trim()) return;
-                        pushMessage(activeCompany.id, "company", chatInput);
-                        setChatInput("");
-                      }}
-                      className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                    >
-                      Клиенту
-                    </button>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <input
-                      value={aiChatPrompt}
-                      onChange={(e) => setAiChatPrompt(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          handleAskAiInOrderChat();
-                        }
-                      }}
-                      placeholder="Спросить ИИ по этому чату..."
-                      className={`flex-1 rounded-lg border px-3 py-2 text-xs ${inputBg}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleAskAiInOrderChat()}
-                      className="rounded-lg border border-violet-500/40 bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                    >
-                      Спросить ИИ
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ================= КОМПАНИЯ: ИИ-АНАЛИЗ В ВИДЕ ЧАТА ================= */}
-          {role === "company" && companyTab === "analysis" && (
-            <div
-              className={`rounded-2xl border p-5 space-y-4 max-w-4xl ${cardBg}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold">
-                    ИИ-анализ (чат) · {activeCompany.name}
-                  </h2>
-                  <div className="text-xs opacity-70">
-                    Только подтверждённые цифрами данные и честные пометки о
-                    недостающей информации
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className={`rounded-xl border p-3.5 ${inputBg}`}>
-                  <div className="opacity-65">Заказов компании</div>
-                  <div className="text-lg font-bold mt-1">
-                    {activeCompanyOrders.length}
-                  </div>
-                </div>
-                <div className={`rounded-xl border p-3.5 ${inputBg}`}>
-                  <div className="opacity-65">Сумма по заказам</div>
-                  <div className="text-lg font-bold mt-1 text-violet-400">
-                    {formatMoney(confirmedOrdersSumKzt)}
-                  </div>
-                </div>
-                <div className={`rounded-xl border p-3.5 ${inputBg}`}>
-                  <div className="opacity-65">Факт расходов и маржи</div>
-                  <div className="text-xs font-semibold mt-1.5 text-amber-300">
-                    Не занесены в заказах
-                  </div>
-                </div>
-              </div>
-
-              <div className={`rounded-xl border p-4 space-y-3 text-xs ${inputBg}`}>
-                <div className="space-y-2.5 max-h-80 overflow-y-auto">
-                  {analystMessages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`rounded-xl p-3.5 whitespace-pre-line leading-relaxed ${
-                        msg.sender === "user"
-                          ? "ml-auto max-w-xl bg-violet-600 text-white"
-                          : `mr-auto max-w-2xl border ${cardBg}`
-                      }`}
-                    >
-                      <div className="text-[10px] font-semibold opacity-75 mb-1">
-                        {msg.sender === "user" ? "Вы" : "ИИ-аналитик"} ·{" "}
-                        {msg.time}
-                      </div>
-                      <div>{msg.text}</div>
-                    </div>
-                  ))}
-                  {analysisLoading && (
-                    <div className="text-xs opacity-70">
-                      ИИ сверяет данные...
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {[
-                    "Как сейчас заполнено описание компании и витрина?",
-                    "Чего не хватает в данных по заказам и марже?",
-                    "Какие позиции сейчас не в наличии на складе?",
-                  ].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => handleSendAnalystQuestion(q)}
-                      className="rounded-lg border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/20 text-violet-300 px-2.5 py-1 text-[11px] cursor-pointer"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-2 pt-2 border-t border-violet-500/20">
                   <input
-                    value={analystQuestion}
-                    onChange={(e) => setAnalystQuestion(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        handleSendAnalystQuestion();
-                      }
-                    }}
-                    placeholder="Напишите вопрос ИИ-аналитику в чат..."
-                    className={`flex-1 rounded-lg border px-3 py-2 text-xs ${cardBg}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleSendAnalystQuestion()}
-                    disabled={analysisLoading}
-                    className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-                  >
-                    Отправить
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ================= КОМПАНИЯ: НАСТРОЙКИ КОМПАНИИ ================= */}
-          {role === "company" && companyTab === "settings" && (
-            <div
-              className={`rounded-2xl border p-5 space-y-5 max-w-2xl text-xs ${cardBg}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold">
-                  Настройки компании и описания
-                </h2>
-                <select
-                  value={activeCompany.id}
-                  onChange={(e) => setActiveCompanyId(e.target.value)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs ${inputBg}`}
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="opacity-70">Название компании</span>
-                <input
-                  value={activeCompany.name}
-                  onChange={(e) =>
-                    updateActiveCompany((c) => ({
-                      ...c,
-                      name: e.target.value,
-                    }))
-                  }
-                  className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="opacity-70">
-                  Описание компании (график работы, условия и детали)
-                </span>
-                <textarea
-                  rows={3}
-                  value={activeCompany.description}
-                  onChange={(e) =>
-                    updateActiveCompany((c) => ({
-                      ...c,
-                      description: e.target.value,
-                    }))
-                  }
-                  placeholder="Напишите, чем занимается мастерская, график работы, сроки и условия..."
-                  className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                />
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="opacity-70">Город</span>
-                  <input
-                    value={activeCompany.city}
+                    type="range"
+                    min={5000}
+                    max={1000000}
+                    step={5000}
+                    value={maxPrice}
                     onChange={(e) =>
-                      updateActiveCompany((c) => ({
-                        ...c,
-                        city: e.target.value,
-                      }))
-                    }
-                    className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="opacity-70">Бейдж скорости ответа</span>
-                  <input
-                    value={activeCompany.responseBadge}
-                    onChange={(e) =>
-                      updateActiveCompany((c) => ({
-                        ...c,
-                        responseBadge: e.target.value,
-                      }))
-                    }
-                    className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap gap-4 pt-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={activeCompany.fixPrice7Days}
-                    onChange={(e) =>
-                      updateActiveCompany((c) => ({
-                        ...c,
-                        fixPrice7Days: e.target.checked,
-                      }))
+                      setMaxPrice(Number(e.target.value))
                     }
                     className="accent-violet-600"
                   />
-                  Фиксирую цену на 7 дней после расчёта в чате
-                </label>
+                </div>
 
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={activeCompany.stagePayment50}
-                    onChange={(e) =>
-                      updateActiveCompany((c) => ({
-                        ...c,
-                        stagePayment50: e.target.checked,
-                      }))
-                    }
-                    className="accent-violet-600"
-                  />
-                  Предоплата 50% / оплата по этапам
-                </label>
-              </div>
+                {tab === "marketplace" && (
+                  <div className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-violet-500/20 bg-gradient-to-r from-violet-600/15 to-indigo-500/5 p-6">
+                    <div>
+                      <h2 className="text-lg font-bold text-violet-400">
+                        ✦ Smart Tender
+                      </h2>
 
-              <div className="flex items-center justify-between gap-4 pt-2 border-t border-violet-500/20">
-                <span>Тема оформления</span>
-                <button
-                  type="button"
-                  onClick={() => setDarkTheme((v) => !v)}
-                  className="rounded-lg bg-violet-600 text-white px-3.5 py-1.5 font-semibold cursor-pointer"
-                >
-                  {darkTheme ? "Тёмная (активна)" : "Светлая (активна)"}
-                </button>
-              </div>
+                      <p className={`mt-2 text-sm ${muted}`}>
+                        Describe your project once and contact
+                        up to three matching businesses.
+                      </p>
+                    </div>
 
-              <div className="flex items-center justify-between gap-4">
-                <span>Валюта отображения</span>
-                <div className="flex gap-2">
-                  {(["₸", "₽", "$"] as Currency[]).map((cur) => (
                     <button
-                      key={cur}
-                      type="button"
-                      onClick={() => setCurrency(cur)}
-                      className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                        currency === cur
-                          ? "bg-violet-600 text-white"
-                          : `border ${inputBg}`
-                      }`}
+                      className={primary}
+                      onClick={() => navigate("tender")}
                     >
-                      {cur}
+                      Create request →
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-violet-500/20">
-                <div className="font-semibold">Новый авто-шаблон ответа</div>
-                <div className="flex gap-2">
-                  <input
-                    value={newTemplate}
-                    onChange={(e) => setNewTemplate(e.target.value)}
-                    placeholder="Например: Отправим прайс и замер в течение 20 минут"
-                    className={`flex-1 rounded-lg border px-3 py-2 ${inputBg}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newTemplate.trim()) return;
-                      setTemplates((prev) => [...prev, newTemplate.trim()]);
-                      setNewTemplate("");
-                      setSettingsSavedNotice("Шаблон добавлен");
-                    }}
-                    className="rounded-lg bg-violet-600 text-white px-3.5 py-2 font-semibold cursor-pointer"
-                  >
-                    Сохранить
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettingsSavedNotice(
-                      "Все изменения компании сохранены в текущем сеансе"
-                    )
-                  }
-                  className="mt-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 font-semibold cursor-pointer"
-                >
-                  Сохранить настройки компании
-                </button>
-                {settingsSavedNotice && (
-                  <div className="text-emerald-400">{settingsSavedNotice}</div>
+                  </div>
                 )}
-              </div>
-            </div>
-          )}
-        </div>
 
-        {/* ================= МОДАЛКА КОМПАНИИ (МЕНЮ + БЫСТРЫЙ КАЛЬКУЛЯТОР) ================= */}
-        {modalCompany && (
-          <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-            <div
-              className={`w-full max-w-3xl rounded-2xl border overflow-hidden max-h-[90vh] flex flex-col ${cardBg}`}
-            >
-              <div className="p-5 border-b border-violet-500/20 flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-xs text-violet-400 font-medium">
-                    {modalCompany.city} · {modalCompany.niche} ·{" "}
-                    {modalCompany.responseBadge}
-                  </div>
-                  <h2 className="text-xl font-bold">{modalCompany.name}</h2>
-                  <p className="text-xs opacity-75">{modalCompany.description}</p>
-                  <div className="text-xs opacity-65 pt-0.5">
-                    ★ {modalCompany.rating.toFixed(1)} ({modalCompany.reviewsCount}{" "}
-                    отз.) · цена от {formatMoney(modalCompany.priceFromKzt)} /{" "}
-                    {modalCompany.unitLabel} · {modalCompany.radar}
-                  </div>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-semibold">
+                    Businesses
+                  </h2>
+
+                  <span className={`text-sm ${muted}`}>
+                    {filteredCompanies.length} results
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setModalCompanyId(null)}
-                  className="text-sm px-2 py-1 rounded-lg hover:bg-violet-600/20 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
 
-              <div className="flex border-b border-violet-500/20 px-5 overflow-x-auto text-xs font-medium">
-                {[
-                  {
-                    id: "menu",
-                    label: `Меню и позиции (${modalCompany.menuItems.length})`,
-                  },
-                  {
-                    id: "reviews",
-                    label: `Отзывы (${modalCompany.reviews.length})`,
-                  },
-                  { id: "materials", label: "Материалы и цвета в наличии" },
-                  { id: "calc", label: "Калькулятор цены и сроков" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() =>
-                      setModalTab(
-                        t.id as "menu" | "reviews" | "materials" | "calc"
-                      )
-                    }
-                    className={`px-4 py-3 border-b-2 -mb-px shrink-0 cursor-pointer ${
-                      modalTab === t.id
-                        ? "border-violet-500 text-violet-400 font-semibold"
-                        : "border-transparent opacity-65"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
-                {modalTab === "menu" && (
-                  <div className="space-y-3">
-                    {modalCompany.menuItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`rounded-xl border p-3 flex flex-col sm:flex-row gap-3.5 items-stretch sm:items-center ${inputBg}`}
-                      >
+                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                  {filteredCompanies.map((item) => (
+                    <article
+                      key={item.id}
+                      className={`group overflow-hidden rounded-2xl border transition duration-300 hover:-translate-y-1 hover:border-violet-500/50 ${card}`}
+                    >
+                      <div className="relative h-52 overflow-hidden bg-zinc-800">
                         <img
                           src={item.image}
                           alt={item.name}
-                          className="w-full sm:w-24 h-24 rounded-lg object-cover shrink-0"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                         />
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="font-bold text-sm">{item.name}</div>
-                            <div className="text-violet-400 font-bold text-sm">
-                              {formatMoney(item.priceKzt)}
-                            </div>
-                          </div>
-                          <div className="text-[11px] opacity-65">
-                            {item.spec}
-                          </div>
-                          <p className="opacity-80">{item.description}</p>
-                        </div>
+
                         <button
-                          type="button"
-                          onClick={() =>
-                            goToChat(
-                              modalCompany.id,
-                              `Хочу заказать: ${item.name} (${item.spec}) — ${formatMoney(
-                                item.priceKzt
-                              )}`
-                            )
+                          aria-label="Toggle favorite"
+                          onClick={() => favorite(item.id)}
+                          className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-xl text-white backdrop-blur"
+                        >
+                          {data.favorites.includes(item.id)
+                            ? "♥"
+                            : "♡"}
+                        </button>
+
+                        <span className="absolute bottom-4 left-4 rounded-lg bg-black/60 px-3 py-1.5 text-xs text-white backdrop-blur">
+                          {item.category}
+                        </span>
+                      </div>
+
+                      <div className="space-y-4 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-lg font-bold">
+                              {item.name}
+                            </h3>
+
+                            <p className={`mt-1 text-xs ${muted}`}>
+                              {item.city}, Kazakhstan
+                            </p>
+                          </div>
+
+                          <span className="whitespace-nowrap text-sm font-semibold text-amber-500">
+                            {item.rating
+                              ? `★ ${item.rating.toFixed(1)}`
+                              : "New"}
+                          </span>
+                        </div>
+
+                        <p
+                          className={`line-clamp-2 min-h-10 text-sm leading-5 ${muted}`}
+                        >
+                          {item.description ||
+                            "No description yet."}
+                        </p>
+
+                        <div className="text-xs font-medium text-emerald-500">
+                          ● {item.status}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <p className={`text-xs ${muted}`}>
+                              Starting from
+                            </p>
+
+                            <p className="mt-1 font-bold">
+                              {money(item.price)}
+                              <span
+                                className={`text-xs font-normal ${muted}`}
+                              >
+                                {" "}
+                                / {item.unit}
+                              </span>
+                            </p>
+                          </div>
+
+                          <button
+                            className={primary}
+                            onClick={() => {
+                              setSelectedId(item.id);
+                              setVolume(1);
+                              setUrgent(false);
+                            }}
+                          >
+                            Explore →
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {filteredCompanies.length === 0 && (
+                  <div className={`${panel} py-16 text-center`}>
+                    <p className="text-xl font-semibold">
+                      No businesses found
+                    </p>
+
+                    <p className={`mt-2 text-sm ${muted}`}>
+                      Try different filters or add businesses
+                      to your favorites.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* SMART TENDER */}
+
+            {tab === "tender" && (
+              <div className="max-w-3xl space-y-6">
+                <div>
+                  <h1 className="text-3xl font-bold">
+                    Smart Tender
+                  </h1>
+
+                  <p className={`mt-2 text-sm ${muted}`}>
+                    One request. Multiple matching businesses.
+                  </p>
+                </div>
+
+                <div className={`${panel} space-y-5`}>
+                  <label className="block space-y-2">
+                    <span className="text-sm font-medium">
+                      Category
+                    </span>
+
+                    <select
+                      className={`${field} w-full`}
+                      value={tenderCategory}
+                      onChange={(e) =>
+                        setTenderCategory(e.target.value)
+                      }
+                    >
+                      {categories.slice(1).map((item) => (
+                        <option key={item}>{item}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <textarea
+                    className={`${field} w-full`}
+                    rows={6}
+                    value={tender}
+                    onChange={(e) => setTender(e.target.value)}
+                    placeholder="Describe your project, measurements, budget and deadline..."
+                  />
+
+                  <button
+                    className={primary}
+                    disabled={!tender.trim()}
+                    onClick={() => {
+                      const matches = data.companies
+                        .filter(
+                          (item) =>
+                            item.category === tenderCategory
+                        )
+                        .slice(0, 3);
+
+                      if (!matches.length) {
+                        setNotice(
+                          "No matching businesses found."
+                        );
+
+                        return;
+                      }
+
+                      matches.forEach((item) =>
+                        sendMessage(
+                          `Tender request: ${tender}`,
+                          item.id,
+                          "client"
+                        )
+                      );
+
+                      setNotice(
+                        `Demo request sent to ${matches.length} matching businesses: ${matches
+                          .map((item) => item.name)
+                          .join(", ")}.`
+                      );
+
+                      setTender("");
+                    }}
+                  >
+                    Send request →
+                  </button>
+
+                  <p className={`text-xs ${muted}`}>
+                    Category-based matching. Requests stay
+                    inside this local demo.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* MESSAGES */}
+
+            {tab === "messages" && (
+              <>
+                <h1 className="text-3xl font-bold">
+                  Messages
+                </h1>
+
+                <div
+                  className={`grid overflow-hidden rounded-2xl border ${card} ${
+                    role === "client"
+                      ? "md:grid-cols-[250px_1fr]"
+                      : "grid-cols-1"
+                  }`}
+                >
+                  {role === "client" && (
+                    <div className="space-y-1 p-3">
+                      {data.companies.map((item) => (
+                        <button
+                          key={item.id}
+                          onClick={() => {
+                            setActiveId(item.id);
+                            setDraft(null);
+                            setChat("");
+                          }}
+                          className={`w-full rounded-xl p-4 text-left text-sm ${
+                            company.id === item.id
+                              ? "bg-violet-500/15 text-violet-400"
+                              : "hover:bg-violet-500/5"
+                          }`}
+                        >
+                          <p className="font-semibold">
+                            {item.name}
+                          </p>
+
+                          <p className={`mt-1 text-xs ${muted}`}>
+                            {item.category}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 space-y-5 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="font-bold">
+                          {role === "company"
+                            ? "Demo Customer"
+                            : company.name}
+                        </h2>
+
+                        <p className={`mt-1 text-xs ${muted}`}>
+                          Local demo conversation
+                        </p>
+                      </div>
+
+                      {role === "company" && (
+                        <button
+                          className={primary}
+                          onClick={extractOrder}
+                        >
+                          ✦ Extract order
+                        </button>
+                      )}
+                    </div>
+
+                    {draft && role === "company" && (
+                      <div className="space-y-4 rounded-2xl border border-violet-500/30 bg-violet-500/10 p-5">
+                        <h3 className="font-semibold text-violet-400">
+                          Order draft
+                        </h3>
+
+                        <p className="whitespace-pre-line text-sm leading-6">
+                          {draft.details}
+                        </p>
+
+                        <input
+                          className={`${field} w-full`}
+                          value={draft.title}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              title: e.target.value,
+                            })
                           }
-                          className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-3 py-2 font-semibold cursor-pointer shrink-0"
-                        >
-                          Заказать →
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                          placeholder="Order title"
+                        />
 
-                {modalTab === "reviews" && (
-                  <div className="space-y-3">
-                    {modalCompany.reviews.map((r) => (
-                      <div
-                        key={r.id}
-                        className={`rounded-xl border p-3.5 space-y-1 ${inputBg}`}
-                      >
-                        <div className="font-semibold">
-                          {r.author} · ★ {r.rating}
-                        </div>
-                        <p className="opacity-80">{r.comment}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {modalTab === "materials" && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <div className="font-semibold">Материалы</div>
-                      {modalCompany.materials.map((m) => (
-                        <div
-                          key={m.name}
-                          className={`flex items-center justify-between rounded-lg border px-3 py-2 ${inputBg}`}
-                        >
-                          <span>{m.name}</span>
-                          <span
-                            className={
-                              m.inStock
-                                ? "text-emerald-400 font-medium"
-                                : "opacity-50"
-                            }
-                          >
-                            {m.inStock ? "В наличии" : "Нет на складе"}
+                        <label className="block space-y-2">
+                          <span className="text-xs">
+                            Confirmed order price (KZT)
                           </span>
+
+                          <input
+                            className={`${field} w-full`}
+                            type="number"
+                            min={0}
+                            value={draft.price}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                price: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <div className="flex flex-wrap gap-3">
+                          <button
+                            className={primary}
+                            onClick={createOrder}
+                          >
+                            Confirm and create order
+                          </button>
+
+                          <button
+                            className={secondary}
+                            onClick={() => setDraft(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+
+                        <p className={`text-xs ${muted}`}>
+                          Rule-based extraction. Review the
+                          details before confirming.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="max-h-[440px] min-h-72 space-y-4 overflow-y-auto">
+                      {messages.map((message) => (
+                        <div
+                          key={message.id}
+                          className={`w-fit max-w-[85%] break-words rounded-2xl px-4 py-3 text-sm ${
+                            message.sender === role
+                              ? "ml-auto bg-violet-600 text-white"
+                              : message.sender === "system"
+                              ? "mx-auto bg-amber-500/10 text-amber-500"
+                              : `border ${subtle}`
+                          }`}
+                        >
+                          <p>{message.text}</p>
+
+                          <p className="mt-1 text-right text-[10px] opacity-60">
+                            {message.time}
+                          </p>
                         </div>
                       ))}
-                    </div>
-                    <div className="space-y-2">
-                      <div className="font-semibold">Цвета</div>
-                      {modalCompany.colors.map((c) => (
-                        <div
-                          key={c.name}
-                          className={`flex items-center justify-between rounded-lg border px-3 py-2 ${inputBg}`}
-                        >
-                          <span>{c.name}</span>
-                          <span
-                            className={
-                              c.inStock
-                                ? "text-emerald-400 font-medium"
-                                : "opacity-50"
-                            }
-                          >
-                            {c.inStock ? "В наличии" : "Нет на складе"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
-                {modalTab === "calc" && sliderEstimate && (
-                  <div className="space-y-4 max-w-xl">
-                    <div className={`rounded-xl border p-3.5 space-y-2 ${inputBg}`}>
-                      <div className="flex items-center justify-between font-semibold">
-                        <span>
-                          {modalCompany.unitLabel === "м²"
-                            ? "Площадь изделия (м²)"
-                            : modalCompany.unitLabel === "кг"
-                            ? "Вес торта / десерта (кг)"
-                            : "Количество изделий (шт.)"}
-                        </span>
-                        <span className="text-violet-400 font-bold">
-                          {calcVolume}{" "}
-                          {modalCompany.unitLabel === "изделие"
-                            ? "шт."
-                            : modalCompany.unitLabel}
-                        </span>
+                      {!messages.length && (
+                        <p className={`py-20 text-center ${muted}`}>
+                          Start a conversation.
+                        </p>
+                      )}
+                    </div>
+
+                    {role === "company" && (
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          "Please confirm your measurements.",
+                          "What is your preferred deadline?",
+                          "Thank you for your request!",
+                        ].map((text) => (
+                          <button
+                            key={text}
+                            className={secondary}
+                            onClick={() => sendMessage(text)}
+                          >
+                            {text}
+                          </button>
+                        ))}
                       </div>
+                    )}
+
+                    <form
+                      className="flex gap-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendMessage(chat);
+                      }}
+                    >
                       <input
-                        type="range"
-                        min={1}
-                        max={modalCompany.unitLabel === "изделие" ? 20 : 12}
-                        step={modalCompany.unitLabel === "кг" ? 0.5 : 1}
-                        value={calcVolume}
-                        onChange={(e) => setCalcVolume(Number(e.target.value))}
-                        className="w-full accent-violet-600 cursor-pointer"
+                        className={`${field} flex-1`}
+                        placeholder="Write a message..."
+                        value={chat}
+                        onChange={(e) => setChat(e.target.value)}
                       />
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="space-y-1">
-                        <span className="opacity-70">Материал / основа</span>
-                        <select
-                          value={calcMaterial}
-                          onChange={(e) => setCalcMaterial(e.target.value)}
-                          className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                        >
-                          {modalCompany.materials.map((m) => (
-                            <option key={m.name} value={m.name}>
-                              {m.name}{" "}
-                              {m.inStock ? "(в наличии)" : "(нет на складе)"}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <button className={primary} type="submit">
+                        Send
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </>
+            )}
 
-                      <label className="space-y-1">
-                        <span className="opacity-70">Цвет / оформление</span>
-                        <select
-                          value={calcColor}
-                          onChange={(e) => setCalcColor(e.target.value)}
-                          className={`w-full rounded-lg border px-3 py-2 ${inputBg}`}
-                        >
-                          {modalCompany.colors.map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name}{" "}
-                              {c.inStock ? "(в наличии)" : "(нет на складе)"}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
+            {/* ORDERS */}
 
-                    <div className={`rounded-xl border p-3.5 space-y-2 ${inputBg}`}>
-                      <div className="font-semibold">Срочность изготовления</div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setCalcUrgent(false)}
-                          className={`rounded-lg px-3 py-2 font-medium cursor-pointer ${
-                            !calcUrgent
-                              ? "bg-violet-600 text-white"
-                              : `border ${cardBg}`
-                          }`}
-                        >
-                          Обычный режим
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCalcUrgent(true)}
-                          className={`rounded-lg px-3 py-2 font-medium cursor-pointer ${
-                            calcUrgent
-                              ? "bg-violet-600 text-white"
-                              : `border ${cardBg}`
-                          }`}
-                        >
-                          Срочно (+20%)
-                        </button>
+            {tab === "orders" && (
+              <>
+                <div>
+                  <h1 className="text-3xl font-bold">
+                    {role === "client" ? "My orders" : "Orders"}
+                  </h1>
+
+                  <p className={`mt-2 text-sm ${muted}`}>
+                    Track every stage of production.
+                  </p>
+                </div>
+
+                {shownOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className={`${panel} space-y-5`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-medium text-violet-400">
+                          {order.id}
+                        </p>
+
+                        <h2 className="mt-1 text-lg font-bold">
+                          {order.title}
+                        </h2>
+
+                        <p className={`mt-1 text-sm ${muted}`}>
+                          {
+                            data.companies.find(
+                              (c) => c.id === order.companyId
+                            )?.name
+                          }
+                        </p>
+                      </div>
+
+                      <div className="text-lg font-bold">
+                        {money(order.priceKzt)}
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-violet-500/30 bg-violet-500/15 p-3.5 space-y-1.5">
-                      <div className="font-bold text-sm text-violet-300">
-                        Ориентир: {formatMoney(sliderEstimate.totalPriceKzt)} ·{" "}
-                        {sliderEstimate.daysLabel}
-                      </div>
-                      {sliderEstimate.outOfStockWarnings.map((warn, i) => (
-                        <div key={i} className="text-amber-300">
-                          Внимание: {warn} — срок может увеличиться под заказ.
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                      {STAGES.map((stage, index) => (
+                        <div
+                          key={stage}
+                          className={`rounded-xl border p-3 text-xs font-medium ${
+                            index <= STAGES.indexOf(order.stage)
+                              ? "border-violet-500/30 bg-violet-500/10 text-violet-400"
+                              : `${subtle} ${muted}`
+                          }`}
+                        >
+                          {index + 1}. {STAGE_NAMES[index]}
                         </div>
                       ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <p className={`text-sm ${muted}`}>
+                        Paid: {money(order.paid)} · Remaining:{" "}
+                        {money(
+                          Math.max(
+                            0,
+                            order.priceKzt - order.paid
+                          )
+                        )}
+                      </p>
+
+                      {role === "company" && (
+                        <select
+                          className={field}
+                          value={order.stage}
+                          onChange={(e) =>
+                            updateOrder(order.id, {
+                              stage: e.target.value,
+                            })
+                          }
+                        >
+                          {STAGES.map((stage, index) => (
+                            <option key={stage} value={stage}>
+                              {STAGE_NAMES[index]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    {role === "client" &&
+                      order.stage === STAGES[5] && (
+                        <div className="space-y-3">
+                          <p className="text-sm font-medium">
+                            Rate this order
+                          </p>
+
+                          <div className="flex gap-2">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                onClick={() =>
+                                  updateOrder(order.id, {
+                                    rating: star,
+                                  })
+                                }
+                                className={`text-2xl ${
+                                  star <= (order.rating || 0)
+                                    ? "text-amber-400"
+                                    : "text-zinc-500"
+                                }`}
+                              >
+                                ★
+                              </button>
+                            ))}
+                          </div>
+
+                          <input
+                            className={`${field} w-full`}
+                            placeholder="Write a review..."
+                            value={order.review || ""}
+                            onChange={(e) =>
+                              updateOrder(order.id, {
+                                review: e.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                      )}
+                  </div>
+                ))}
+
+                {!shownOrders.length && (
+                  <div className={`${panel} text-center`}>
+                    No orders yet.
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* STORE */}
+
+            {tab === "store" && (
+              <>
+                <h1 className="text-3xl font-bold">
+                  My Store
+                </h1>
+
+                <div className={`${panel} space-y-4`}>
+                  <h2 className="text-lg font-semibold">
+                    Add a product
+                  </h2>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <input
+                      className={field}
+                      placeholder="Product name"
+                      value={productName}
+                      onChange={(e) =>
+                        setProductName(e.target.value)
+                      }
+                    />
+
+                    <input
+                      className={field}
+                      placeholder="Price in KZT"
+                      type="number"
+                      min={1}
+                      value={productPrice}
+                      onChange={(e) =>
+                        setProductPrice(e.target.value)
+                      }
+                    />
+                  </div>
+
+                  <textarea
+                    className={`${field} w-full`}
+                    placeholder="Product description"
+                    value={productDesc}
+                    onChange={(e) =>
+                      setProductDesc(e.target.value)
+                    }
+                  />
+
+                  <button
+                    className={primary}
+                    onClick={() => {
+                      const price = Number(productPrice);
+
+                      if (
+                        !productName.trim() ||
+                        !Number.isFinite(price) ||
+                        price <= 0
+                      ) {
+                        setNotice(
+                          "Enter a product name and valid price."
+                        );
+
+                        return;
+                      }
+
+                      updateCompany({
+                        products: [
+                          ...company.products,
+                          {
+                            id: getId(),
+                            name: productName,
+                            description: productDesc,
+                            price,
+                          },
+                        ],
+                      });
+
+                      setProductName("");
+                      setProductPrice("");
+                      setProductDesc("");
+                      setNotice("Product added successfully.");
+                    }}
+                  >
+                    + Add product
+                  </button>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {company.products.map((product) => (
+                    <div
+                      key={product.id}
+                      className={`${panel} space-y-4`}
+                    >
+                      <h3 className="font-bold">
+                        {product.name}
+                      </h3>
+
+                      <p className={`text-sm ${muted}`}>
+                        {product.description}
+                      </p>
+
+                      <label className="block space-y-2">
+                        <span className={`text-xs ${muted}`}>
+                          Price in KZT
+                        </span>
+
+                        <input
+                          className={`${field} w-full`}
+                          type="number"
+                          min={0}
+                          value={product.price}
+                          onChange={(e) =>
+                            updateCompany({
+                              products: company.products.map(
+                                (item) =>
+                                  item.id === product.id
+                                    ? {
+                                        ...item,
+                                        price: Math.max(
+                                          0,
+                                          Number(e.target.value)
+                                        ),
+                                      }
+                                    : item
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+
                       <button
-                        type="button"
+                        className="text-sm font-medium text-rose-400"
                         onClick={() =>
-                          goToChat(modalCompany.id, sliderEstimate.draftText)
+                          updateCompany({
+                            products: company.products.filter(
+                              (item) => item.id !== product.id
+                            ),
+                          })
                         }
-                        className="pt-1 font-semibold text-violet-300 hover:underline cursor-pointer"
                       >
-                        Отправить этот расчёт в чат компании →
+                        Remove product
                       </button>
                     </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* INVENTORY */}
+
+            {tab === "inventory" && (
+              <>
+                <h1 className="text-3xl font-bold">
+                  Inventory
+                </h1>
+
+                <div className={`${panel} space-y-4`}>
+                  <div className="flex flex-wrap gap-3">
+                    <input
+                      className={`${field} flex-1`}
+                      placeholder="Material, ingredient or color"
+                      value={stockName}
+                      onChange={(e) =>
+                        setStockName(e.target.value)
+                      }
+                    />
+
+                    <button
+                      className={primary}
+                      onClick={() => {
+                        if (!stockName.trim()) return;
+
+                        updateCompany({
+                          stock: [
+                            ...company.stock,
+                            {
+                              name: stockName.trim(),
+                              available: true,
+                            },
+                          ],
+                        });
+
+                        setStockName("");
+                      }}
+                    >
+                      + Add item
+                    </button>
+                  </div>
+
+                  {company.stock.map((item, index) => (
+                    <div
+                      key={`${item.name}-${index}`}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${subtle}`}
+                    >
+                      <p className="text-sm font-medium">
+                        {item.name}
+                      </p>
+
+                      <button
+                        className={`rounded-full px-4 py-2 text-xs font-semibold ${
+                          item.available
+                            ? "bg-emerald-500/10 text-emerald-500"
+                            : "bg-rose-500/10 text-rose-400"
+                        }`}
+                        onClick={() =>
+                          updateCompany({
+                            stock: company.stock.map(
+                              (stock, i) =>
+                                i === index
+                                  ? {
+                                      ...stock,
+                                      available:
+                                        !stock.available,
+                                    }
+                                  : stock
+                            ),
+                          })
+                        }
+                      >
+                        {item.available
+                          ? "● In stock"
+                          : "● Out of stock"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* FINANCE */}
+
+            {tab === "finance" && (
+              <>
+                <div>
+                  <h1 className="text-3xl font-bold">
+                    Financial overview
+                  </h1>
+
+                  <p className={`mt-2 text-sm ${muted}`}>
+                    Track payments, expenses and order
+                    profitability.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    {
+                      label: "Order value",
+                      value: totalValue,
+                      color: "text-violet-400",
+                    },
+                    {
+                      label: "Payments received",
+                      value: received,
+                      color: "text-emerald-500",
+                    },
+                    {
+                      label: "Recorded expenses",
+                      value: expenses,
+                      color: "text-orange-400",
+                    },
+                    {
+                      label: "Outstanding",
+                      value: outstanding,
+                      color: "text-blue-400",
+                    },
+                  ].map((metric) => (
+                    <div key={metric.label} className={panel}>
+                      <p className={`text-sm ${muted}`}>
+                        {metric.label}
+                      </p>
+
+                      <p
+                        className={`mt-3 text-2xl font-bold ${metric.color}`}
+                      >
+                        {money(metric.value)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-5 lg:grid-cols-2">
+                  <div className={`${panel} space-y-5`}>
+                    <h2 className="text-lg font-semibold">
+                      Financial breakdown
+                    </h2>
+
+                    {[
+                      {
+                        name: "Order value",
+                        amount: totalValue,
+                        color: "bg-violet-500",
+                      },
+                      {
+                        name: "Received",
+                        amount: received,
+                        color: "bg-emerald-500",
+                      },
+                      {
+                        name: "Expenses",
+                        amount: expenses,
+                        color: "bg-orange-400",
+                      },
+                    ].map((item) => (
+                      <div key={item.name}>
+                        <div className="mb-2 flex justify-between text-sm">
+                          <span>{item.name}</span>
+                          <span>{money(item.amount)}</span>
+                        </div>
+
+                        <div className="h-3 overflow-hidden rounded-full bg-zinc-500/15">
+                          <div
+                            className={`h-full rounded-full ${item.color}`}
+                            style={{
+                              width: `${
+                                (item.amount /
+                                  Math.max(
+                                    totalValue,
+                                    expenses,
+                                    received,
+                                    1
+                                  )) *
+                                100
+                              }%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className="rounded-xl bg-violet-500/10 p-5">
+                      <p className={`text-sm ${muted}`}>
+                        Estimated contribution
+                      </p>
+
+                      <p className="mt-2 text-3xl font-bold text-violet-400">
+                        {money(totalValue - expenses)}
+                      </p>
+
+                      <p className={`mt-2 text-xs ${muted}`}>
+                        Order value minus recorded costs.
+                        Excludes unrecorded expenses and taxes.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className={`${panel} space-y-4`}>
+                    <h2 className="text-lg font-semibold">
+                      Record payments and costs
+                    </h2>
+
+                    {financeOrder ? (
+                      <>
+                        <select
+                          className={`${field} w-full`}
+                          value={financeOrder.id}
+                          onChange={(e) =>
+                            setFinanceId(e.target.value)
+                          }
+                        >
+                          {companyOrders.map((order) => (
+                            <option
+                              key={order.id}
+                              value={order.id}
+                            >
+                              {order.title}
+                            </option>
+                          ))}
+                        </select>
+
+                        <label className="block space-y-2">
+                          <span className={`text-xs ${muted}`}>
+                            Total payment received (KZT)
+                          </span>
+
+                          <input
+                            className={`${field} w-full`}
+                            type="number"
+                            min={0}
+                            max={financeOrder.priceKzt}
+                            value={financeOrder.paid}
+                            onChange={(e) =>
+                              updateOrder(financeOrder.id, {
+                                paid: Math.min(
+                                  financeOrder.priceKzt,
+                                  Math.max(
+                                    0,
+                                    Number(e.target.value)
+                                  )
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+
+                        <input
+                          className={`${field} w-full`}
+                          placeholder="Expense name"
+                          value={expenseName}
+                          onChange={(e) =>
+                            setExpenseName(e.target.value)
+                          }
+                        />
+
+                        <input
+                          className={`${field} w-full`}
+                          type="number"
+                          min={1}
+                          placeholder="Amount in KZT"
+                          value={expenseAmount}
+                          onChange={(e) =>
+                            setExpenseAmount(e.target.value)
+                          }
+                        />
+
+                        <button
+                          className={`${primary} w-full`}
+                          onClick={() => {
+                            const amount =
+                              Number(expenseAmount);
+
+                            if (
+                              !expenseName.trim() ||
+                              !Number.isFinite(amount) ||
+                              amount <= 0
+                            ) {
+                              return;
+                            }
+
+                            updateOrder(financeOrder.id, {
+                              expenses: [
+                                ...financeOrder.expenses,
+                                {
+                                  id: getId(),
+                                  name: expenseName,
+                                  amount,
+                                },
+                              ],
+                            });
+
+                            setExpenseName("");
+                            setExpenseAmount("");
+                          }}
+                        >
+                          + Add expense
+                        </button>
+                      </>
+                    ) : (
+                      <p className={muted}>
+                        Create an order first.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {companyOrders.map((order) => (
+                  <div key={order.id} className={panel}>
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <h3 className="font-semibold">
+                        {order.title}
+                      </h3>
+
+                      <span className="font-semibold text-violet-400">
+                        Contribution:{" "}
+                        {money(
+                          order.priceKzt - totalExpenses(order)
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-2">
+                      {order.expenses.map((expense) => (
+                        <div
+                          key={expense.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-sm ${subtle}`}
+                        >
+                          <span>{expense.name}</span>
+
+                          <div className="flex items-center gap-4">
+                            <span className="text-orange-400">
+                              −{money(expense.amount)}
+                            </span>
+
+                            <button
+                              className="text-rose-400"
+                              aria-label="Remove expense"
+                              onClick={() =>
+                                updateOrder(order.id, {
+                                  expenses:
+                                    order.expenses.filter(
+                                      (item) =>
+                                        item.id !== expense.id
+                                    ),
+                                })
+                              }
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* BUSINESS ANALYST */}
+
+            {tab === "analyst" && (
+              <div className="mx-auto max-w-4xl space-y-6">
+                <div className="text-center">
+                  <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-500/15 text-3xl text-violet-400">
+                    ✦
+                  </div>
+
+                  <h1 className="text-3xl font-bold">
+                    OrderPilot Intelligence
+                  </h1>
+
+                  <p className={`mt-3 text-sm ${muted}`}>
+                    Explore your business data with a
+                    rule-based assistant.
+                  </p>
+                </div>
+
+                <div className={`${panel} space-y-5`}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      "What is my estimated profit?",
+                      "Check inventory",
+                      "Show outstanding payments",
+                      "Give me a business overview",
+                    ].map((item) => (
+                      <button
+                        key={item}
+                        className={`${secondary} text-left`}
+                        onClick={() => runAnalyst(item)}
+                      >
+                        {item} →
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="min-h-48 rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] p-6">
+                    <p className="mb-4 font-semibold text-violet-400">
+                      ✦ Pilot Assistant
+                    </p>
+
+                    <p className="whitespace-pre-line text-sm leading-7">
+                      {answer ||
+                        "Hello! I can summarize your orders, inventory, payments and recorded expenses. Choose a question above to get started."}
+                    </p>
+                  </div>
+
+                  <form
+                    className="flex gap-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      runAnalyst();
+                    }}
+                  >
+                    <input
+                      className={`${field} flex-1`}
+                      placeholder="Ask about your business..."
+                      value={question}
+                      onChange={(e) =>
+                        setQuestion(e.target.value)
+                      }
+                    />
+
+                    <button type="submit" className={primary}>
+                      Ask
+                    </button>
+                  </form>
+
+                  <p className={`text-center text-xs ${muted}`}>
+                    Local calculations · No live generative AI
+                    connected
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* SUBSCRIPTION */}
+
+            {tab === "subscription" && (
+              <>
+                <div className="py-5 text-center">
+                  <p className="text-sm font-semibold text-violet-400">
+                    ORDERPILOT PRICING
+                  </p>
+
+                  <h1 className="mt-4 text-4xl font-bold">
+                    Grow at your own pace.
+                  </h1>
+
+                  <p className={`mt-4 text-sm ${muted}`}>
+                    Flexible plans for growing businesses.
+                  </p>
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                  {[
+                    {
+                      name: "Free",
+                      price: 0,
+                      description: "For getting started",
+                      features: [
+                        "Business profile",
+                        "5 products",
+                        "10 active orders",
+                        "Customer messaging",
+                        "Basic inventory",
+                      ],
+                    },
+                    {
+                      name: "Pro",
+                      price: 4990,
+                      description: "For growing businesses",
+                      features: [
+                        "50 products",
+                        "100 active orders",
+                        "Advanced financial tools",
+                        "Planned AI order extraction",
+                        "Up to 3 team members",
+                      ],
+                    },
+                    {
+                      name: "Business",
+                      price: 12990,
+                      description: "For larger teams",
+                      features: [
+                        "Unlimited products",
+                        "Unlimited orders",
+                        "Advanced reporting",
+                        "Up to 10 team members",
+                        "Priority support",
+                      ],
+                    },
+                  ].map((plan) => (
+                    <div
+                      key={plan.name}
+                      className={`flex flex-col rounded-3xl border p-7 ${
+                        plan.name === "Pro"
+                          ? "border-violet-500/60 bg-violet-500/10 shadow-xl shadow-violet-500/5"
+                          : card
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-xl font-bold">
+                          {plan.name}
+                        </h2>
+
+                        {plan.name === "Pro" && (
+                          <span className="rounded-full bg-violet-600 px-3 py-1 text-[10px] font-semibold text-white">
+                            RECOMMENDED
+                          </span>
+                        )}
+                      </div>
+
+                      <p className={`mt-3 text-sm ${muted}`}>
+                        {plan.description}
+                      </p>
+
+                      <div className="my-7">
+                        <span className="text-3xl font-bold">
+                          {money(plan.price)}
+                        </span>
+
+                        <span className={`text-sm ${muted}`}>
+                          {" "}
+                          / month
+                        </span>
+                      </div>
+
+                      <div className="mb-8 flex-1 space-y-4">
+                        {plan.features.map((feature) => (
+                          <div
+                            key={feature}
+                            className="flex gap-3 text-sm"
+                          >
+                            <span className="text-emerald-500">
+                              ✓
+                            </span>
+
+                            {feature}
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        disabled
+                        className={
+                          plan.name === "Pro"
+                            ? primary
+                            : secondary
+                        }
+                      >
+                        {plan.name === "Free"
+                          ? "Demo access"
+                          : "Coming soon"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <p className={`text-center text-xs ${muted}`}>
+                  Proposed subscription plans. Billing is not
+                  enabled in this prototype.
+                </p>
+              </>
+            )}
+
+            {/* SETTINGS */}
+
+            {tab === "settings" && (
+              <div className="max-w-3xl space-y-5">
+                <h1 className="text-3xl font-bold">
+                  Settings
+                </h1>
+
+                {role === "company" && (
+                  <div className={`${panel} space-y-4`}>
+                    <h2 className="text-lg font-semibold">
+                      Business profile
+                    </h2>
+
+                    <select
+                      className={`${field} w-full`}
+                      value={company.id}
+                      onChange={(e) => {
+                        setActiveId(e.target.value);
+                        setDraft(null);
+                        setAnswer("");
+                        setFinanceId("");
+                      }}
+                    >
+                      {data.companies.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <p className={`text-xs ${muted}`}>
+                      Demo business selector
+                    </p>
+
+                    <input
+                      className={`${field} w-full`}
+                      placeholder="Business name"
+                      value={company.name}
+                      onChange={(e) =>
+                        updateCompany({
+                          name: e.target.value,
+                        })
+                      }
+                    />
+
+                    <textarea
+                      rows={4}
+                      className={`${field} w-full`}
+                      placeholder="Business description"
+                      value={company.description}
+                      onChange={(e) =>
+                        updateCompany({
+                          description: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      className={`${field} w-full`}
+                      placeholder="City"
+                      value={company.city}
+                      onChange={(e) =>
+                        updateCompany({
+                          city: e.target.value,
+                        })
+                      }
+                    />
+
+                    <select
+                      className={`${field} w-full`}
+                      value={company.status}
+                      onChange={(e) =>
+                        updateCompany({
+                          status: e.target.value,
+                        })
+                      }
+                    >
+                      <option>Available now</option>
+                      <option>7–14 days</option>
+                      <option>Next month</option>
+                    </select>
+
+                    <label className="block space-y-2">
+                      <span className={`text-xs ${muted}`}>
+                        Starting price in KZT
+                      </span>
+
+                      <input
+                        className={`${field} w-full`}
+                        value={company.price}
+                        min={0}
+                        type="number"
+                        onChange={(e) =>
+                          updateCompany({
+                            price: Math.max(
+                              0,
+                              Number(e.target.value)
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+
+                    <button
+                      className={secondary}
+                      onClick={createBlankCompany}
+                    >
+                      + Create blank demo business
+                    </button>
                   </div>
                 )}
+
+                <div className={`${panel} space-y-4`}>
+                  <h2 className="text-lg font-semibold">
+                    Preferences
+                  </h2>
+
+                  <button
+                    className={secondary}
+                    onClick={() => setDark(!dark)}
+                  >
+                    {dark
+                      ? "Switch to light mode"
+                      : "Switch to dark mode"}
+                  </button>
+
+                  <p className={`text-sm ${muted}`}>
+                    Changes are saved locally in this browser.
+                    Currency conversion uses fixed demo rates.
+                  </p>
+
+                  <button
+                    className="rounded-xl border border-rose-500/30 px-4 py-3 text-sm text-rose-400"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Reset all local demo data?"
+                        )
+                      ) {
+                        setData(initialData);
+                        setActiveId("comp-1");
+                        setDraft(null);
+                        setAnswer("");
+                        setNotice("Demo data restored.");
+                      }
+                    }}
+                  >
+                    Reset demo data
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* COMPANY DETAILS MODAL */}
+
+      {selected && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedId(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={selected.name}
+            className={`max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border ${card}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative h-56 overflow-hidden bg-zinc-800">
+              <img
+                src={selected.image}
+                alt={selected.name}
+                className="h-full w-full object-cover"
+              />
+
+              <button
+                onClick={() => setSelectedId(null)}
+                className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-6 p-6">
+              <div>
+                <h2 className="text-2xl font-bold">
+                  {selected.name}
+                </h2>
+
+                <p className={`mt-2 text-sm ${muted}`}>
+                  {selected.city} · {selected.category} ·{" "}
+                  {selected.status}
+                </p>
+
+                <p className={`mt-4 text-sm leading-6 ${muted}`}>
+                  {selected.description}
+                </p>
               </div>
 
-              <div className="p-4 border-t border-violet-500/20 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => goToChat(modalCompany.id)}
-                  className="rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+              <h3 className="text-lg font-semibold">
+                Products and services
+              </h3>
+
+              {selected.products.map((product) => (
+                <div
+                  key={product.id}
+                  className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${subtle}`}
                 >
-                  Написать в чат
-                </button>
+                  <div>
+                    <p className="font-semibold">
+                      {product.name}
+                    </p>
+
+                    <p className={`mt-1 text-xs ${muted}`}>
+                      {product.description}
+                    </p>
+
+                    <p className="mt-2 font-semibold text-violet-400">
+                      {money(product.price)}
+                    </p>
+                  </div>
+
+                  <button
+                    className={primary}
+                    onClick={() =>
+                      openChat(
+                        selected.id,
+                        `I would like to order ${product.name}. Listed price: ${product.price} KZT.`
+                      )
+                    }
+                  >
+                    Request order
+                  </button>
+                </div>
+              ))}
+
+              <div>
+                <h3 className="mb-3 font-semibold">
+                  Available materials
+                </h3>
+
+                <div className="flex flex-wrap gap-2">
+                  {selected.stock.map((item, index) => (
+                    <span
+                      key={index}
+                      className={`rounded-lg px-3 py-2 text-xs ${
+                        item.available
+                          ? "bg-emerald-500/10 text-emerald-500"
+                          : "bg-rose-500/10 text-rose-400"
+                      }`}
+                    >
+                      {item.name}
+                      {!item.available && " · Unavailable"}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-violet-500/20 bg-violet-500/5 p-5">
+                <h3 className="font-semibold">
+                  Instant price estimate
+                </h3>
+
+                <div className="flex justify-between text-sm">
+                  <span>Quantity</span>
+                  <span>
+                    {volume} {selected.unit}
+                  </span>
+                </div>
+
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  step={selected.unit === "kg" ? 0.5 : 1}
+                  value={volume}
+                  onChange={(e) =>
+                    setVolume(Number(e.target.value))
+                  }
+                  className="w-full accent-violet-600"
+                />
+
+                <label className="flex items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={urgent}
+                    onChange={(e) =>
+                      setUrgent(e.target.checked)
+                    }
+                    className="accent-violet-600"
+                  />
+
+                  Urgent production (+20%)
+                </label>
+
+                <p className="text-2xl font-bold text-violet-400">
+                  {money(
+                    Math.round(
+                      selected.price *
+                        volume *
+                        (urgent ? 1.2 : 1)
+                    )
+                  )}
+                </p>
+
+                <p className={`text-xs ${muted}`}>
+                  Estimated price only. Final price and
+                  availability require confirmation.
+                </p>
+
                 <button
-                  type="button"
-                  onClick={() => setModalCompanyId(null)}
-                  className="text-xs opacity-70 hover:opacity-100 cursor-pointer"
+                  className={secondary}
+                  onClick={() =>
+                    openChat(
+                      selected.id,
+                      `Price estimate request: ${volume} ${
+                        selected.unit
+                      }, ${
+                        urgent ? "urgent" : "standard"
+                      } production. Estimated price: ${Math.round(
+                        selected.price *
+                          volume *
+                          (urgent ? 1.2 : 1)
+                      )} KZT. Please confirm.`
+                    )
+                  }
                 >
-                  Закрыть
+                  Send estimate to chat →
                 </button>
               </div>
+
+              {data.orders
+                .filter(
+                  (order) =>
+                    order.companyId === selected.id &&
+                    order.rating
+                )
+                .map((order) => (
+                  <div
+                    key={order.id}
+                    className={`rounded-xl border p-4 ${subtle}`}
+                  >
+                    <p className="text-sm text-amber-500">
+                      ★ {order.rating}/5
+                    </p>
+
+                    <p className="mt-2 text-sm">
+                      {order.review || "Customer rating"}
+                    </p>
+                  </div>
+                ))}
+
+              <button
+                className={`${primary} w-full`}
+                onClick={() => openChat(selected.id)}
+              >
+                Message business →
+              </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
