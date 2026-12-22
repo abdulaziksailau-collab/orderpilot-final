@@ -811,7 +811,7 @@ async function BusinessDashboardContent() {
       setupProgress={setupProgress}
       setupCompleted={setupCompleted}
       setupTotal={setupTotal}
-      availableRoutes={["/dashboard", "/dashboard/store"]}
+      availableRoutes={["/dashboard", "/dashboard/store", "/dashboard/products"]}
     />
   );
 }
