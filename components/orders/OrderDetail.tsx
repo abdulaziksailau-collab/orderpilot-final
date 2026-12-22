@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Archive, ArrowLeft, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import DeleteOrderButton from "@/components/orders/DeleteOrderButton";
 import {
   CURRENCIES,
   DELIVERY_TYPES,
@@ -399,6 +400,7 @@ export default function OrderDetail({ order, items, payments, expenses, history,
               Confirm order
             </button>
           )}
+          <DeleteOrderButton orderId={order.id} />
           {order.is_archived ? (
             <button type="button" disabled={busy} onClick={() => setArchived(false)} className={ghostButtonClass}>
               <RotateCcw size={16} />
