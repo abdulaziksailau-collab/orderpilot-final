@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 
 import DashboardShell from "../../components/dashboard/DashboardShell";
 
+import { createClient } from "../../lib/supabase/server";
+import { getCompanyImageUrl } from "../../lib/storage/companyImages";
+
 import { getBusinessContext } from "../../lib/dashboard/getBusinessContext";
 
 // ============================================================
@@ -30,6 +33,7 @@ export const metadata: Metadata = {
 
 const availableRoutes = [
   "/dashboard",
+  "/dashboard/store",
 ];
 
 // ============================================================
@@ -98,6 +102,15 @@ async function AuthenticatedDashboard({
 }: DashboardLayoutProps) {
   const business = await getBusinessContext();
 
+  const supabase = await createClient();
+
+  const companyLogoUrl = await getCompanyImageUrl(
+    supabase,
+    business.company.id,
+    "logo",
+    business.company.logo_url
+  );
+
   return (
     <DashboardShell
       companyName={business.company.name}
@@ -110,7 +123,7 @@ async function AuthenticatedDashboard({
       isTrialActive={business.isTrialActive}
       hasPaidPlan={business.hasPaidPlan}
       availableRoutes={availableRoutes}
-      logoUrl={null}
+      logoUrl={companyLogoUrl}
     >
       {children}
     </DashboardShell>
