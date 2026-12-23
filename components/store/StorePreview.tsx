@@ -490,7 +490,7 @@ export default function StorePreview({
                     className="shrink-0 text-emerald-400"
                   />
 
-                  WhatsApp
+                  WhatsApp: {company.whatsapp}
                 </a>
               )}
 
