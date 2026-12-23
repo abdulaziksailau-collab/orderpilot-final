@@ -33,7 +33,7 @@ export const metadata: Metadata = {
 
 const availableRoutes = [
   "/dashboard",
-  "/dashboard/store", "/dashboard/products", "/dashboard/orders",
+  "/dashboard/store", "/dashboard/products", "/dashboard/orders", "/dashboard/inventory", "/dashboard/business-analyst", "/dashboard/finance", "/dashboard/subscription", "/dashboard/settings",
 ];
 
 // ============================================================
