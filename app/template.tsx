@@ -4,7 +4,9 @@ export default function Template({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <LanguageSwitcher />
+      <div hidden>
+        <LanguageSwitcher />
+      </div>
     </>
   );
 }
