@@ -59,3 +59,31 @@ html {
     animation: none;
   }
 }
+/* Light theme */
+html[data-theme="light"],
+html[data-theme="light"] body {
+  color-scheme: light;
+  background: #f5f6fa;
+  color: #111827;
+}
+html[data-theme="light"] :is([class*="bg-[#0" i], [class*="bg-[#1" i]) {
+  background-color: #ffffff;
+}
+html[data-theme="light"] :is([class^="bg-white/"], [class*=" bg-white/"]) {
+  background-color: #eef0f6;
+}
+html[data-theme="light"] [class*="border-white/"] {
+  border-color: #e2e5ee;
+}
+html[data-theme="light"] .text-white:not([class*="bg-violet"], [class*="bg-emerald"], [class*="bg-gradient"], [class*="bg-linear"]) {
+  color: #111827;
+}
+html[data-theme="light"] :is(.text-slate-100, .text-slate-200, .text-slate-300) {
+  color: #334155;
+}
+html[data-theme="light"] :is(.text-slate-400, .text-slate-500) {
+  color: #4b5563;
+}
+html[data-theme="light"] :is(.text-violet-200, .text-violet-300) {
+  color: #6d28d9;
+}
