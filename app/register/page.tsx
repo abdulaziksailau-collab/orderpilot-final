@@ -11,6 +11,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
   Eye,
   EyeOff,
@@ -26,6 +27,8 @@ import AuthLayout from "../../components/auth/AuthLayout";
 import {
   createClient,
 } from "../../lib/supabase/client";
+
+type AccountRole = "company" | "client";
 
 const inputStyle =
   "w-full rounded-xl border border-white/10 bg-[#090C15] py-3.5 pl-11 pr-12 text-[15px] text-white outline-none transition placeholder:text-slate-600 focus:border-violet-500 focus:ring-4 focus:ring-violet-500/10";
@@ -77,6 +80,8 @@ function getErrorMessage(message: string) {
 }
 
 export default function RegisterPage() {
+  const [role, setRole] = useState<AccountRole>("company");
+
   const [name, setName] = useState("");
 
   const [email, setEmail] = useState("");
@@ -155,10 +160,11 @@ export default function RegisterPage() {
           options: {
             data: {
               full_name: name.trim(),
+              role,
             },
 
             emailRedirectTo:
-              `${window.location.origin}/auth/callback`,
+              `${window.location.origin}/auth/callback?role=${role}`,
           },
         });
 
@@ -174,7 +180,9 @@ export default function RegisterPage() {
       setConfirmPassword("");
 
       if (data.session) {
-        window.location.assign("/onboarding");
+        window.location.assign(
+          role === "client" ? "/client" : "/onboarding"
+        );
         return;
       }
 
@@ -218,7 +226,9 @@ export default function RegisterPage() {
               {[
                 "Open your email inbox.",
                 "Confirm your email address.",
-                "Set up your OrderPilot profile.",
+                role === "client"
+                  ? "Open your client orders workspace."
+                  : "Set up your OrderPilot company profile.",
               ].map((item) => (
                 <div
                   key={item}
@@ -299,6 +309,42 @@ export default function RegisterPage() {
           onSubmit={handleRegister}
           className="mt-7 space-y-5"
         >
+          <div>
+            <span className="mb-2 block text-sm font-medium text-slate-200">
+              Account type
+            </span>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setRole("company")}
+                className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition ${
+                  role === "company"
+                    ? "border-violet-500 bg-violet-600/20 text-white"
+                    : "border-white/10 bg-[#090C15] text-slate-400 hover:border-white/20 hover:text-white"
+                }`}
+              >
+                <Building2 size={17} />
+                Company
+              </button>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setRole("client")}
+                className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition ${
+                  role === "client"
+                    ? "border-violet-500 bg-violet-600/20 text-white"
+                    : "border-white/10 bg-[#090C15] text-slate-400 hover:border-white/20 hover:text-white"
+                }`}
+              >
+                <UserRound size={17} />
+                Client
+              </button>
+            </div>
+          </div>
+
           <div>
             <label
               htmlFor="name"
