@@ -28,12 +28,12 @@ const words: [string, string, string][] = [
   ["Pro trial", "Пробный Pro", "Pro сынақ"],
   ["days left", "дней осталось", "күн қалды"],
   ["days", "дней", "күн"],
+  ["left", "осталось", "қалды"],
   ["Manage plan", "Управлять тарифом", "Тарифті басқару"],
   ["Welcome back,", "С возвращением,", "Қайта қош келдіңіз,"],
   ["Here's what's happening with your business.", "Что происходит в вашем бизнесе.", "Бизнесіңізде не болып жатыр."],
   ["New order", "Новый заказ", "Жаңа тапсырыс"],
   ["Business overview", "Обзор бизнеса", "Бизнес шолуы"],
-  ["All time", "За всё время", "Барлық уақыт"],
   ["Total order value", "Сумма заказов", "Тапсырыстар сомасы"],
   ["Net payments", "Получено оплат", "Түскен төлемдер"],
   ["Total expenses", "Все расходы", "Барлық шығындар"],
@@ -46,6 +46,9 @@ const words: [string, string, string][] = [
   ["Expenses", "Расходы", "Шығындар"],
   ["Order pipeline", "Этапы заказов", "Тапсырыс кезеңдері"],
   ["Active orders by stage", "Активные заказы по этапам", "Белсенді тапсырыстар кезеңі бойынша"],
+  ["Active orders", "Активные заказы", "Белсенді тапсырыстар"],
+  ["New orders", "Новые заказы", "Жаңа тапсырыстар"],
+  ["In production", "В производстве", "Өндірісте"],
   ["Money received, expenses and estimated profit across your orders.", "Оплаты, расходы и примерная прибыль по заказам.", "Тапсырыстар бойынша төлем, шығын және болжамды пайда."],
   ["Received", "Получено", "Алынды"],
   ["Balance due", "Осталось получить", "Қалған төлем"],
@@ -82,6 +85,19 @@ const words: [string, string, string][] = [
   ["Cancel", "Отмена", "Бас тарту"],
   ["Delete", "Удалить", "Жою"],
   ["Sign out", "Выйти", "Шығу"],
+  ["Light", "Светлая", "Жарық"],
+  ["Dark", "Тёмная", "Қараңғы"],
+  ["System", "Как в системе", "Жүйедегідей"],
+];
+
+// Parts of sentences that contain numbers
+const parts: [RegExp, string, string][] = [
+  [/confirmed or open orders, excluding drafts and cancellations/, "открытых заказов, без черновиков и отмен", "ашық тапсырыс, нобай мен бас тартылғандарсыз"],
+  [/contribution margin/, "маржа", "маржа"],
+  [/outstanding$/, "к получению", "алынуы керек"],
+  [/All time/, "За всё время", "Барлық уақыт"],
+  [/(\d+) days/, "$1 дней", "$1 күн"],
+  [/(\d+) products?/, "Товаров: $1", "Тауар: $1"],
 ];
 
 const originals = new WeakMap<Node, { source: string; shown: string }>();
@@ -89,9 +105,14 @@ const originals = new WeakMap<Node, { source: string; shown: string }>();
 function translate(text: string, lang: Lang) {
   const key = text.trim();
   if (!key || lang === "en") return text;
+
   const row = words.find((w) => w[0] === key);
-  if (!row) return text;
-  return text.replace(key, lang === "ru" ? row[1] : row[2]);
+  if (row) return text.replace(key, lang === "ru" ? row[1] : row[2]);
+
+  return parts.reduce(
+    (result, [pattern, ru, kk]) => result.replace(pattern, lang === "ru" ? ru : kk),
+    text
+  );
 }
 
 function apply(lang: Lang) {
@@ -112,12 +133,19 @@ function apply(lang: Lang) {
   }
 }
 
+function savedLang(): Lang {
+  const saved = window.localStorage.getItem("orderpilot-lang");
+  return saved === "ru" || saved === "kk" ? saved : "en";
+}
+
 export default function LanguageSwitcher() {
   const [lang, setLang] = useState<Lang>("en");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("orderpilot-lang");
-    if (saved === "ru" || saved === "kk") setLang(saved);
+    const update = () => setLang(savedLang());
+    update();
+    window.addEventListener("orderpilot-lang", update);
+    return () => window.removeEventListener("orderpilot-lang", update);
   }, []);
 
   useEffect(() => {
@@ -131,7 +159,7 @@ export default function LanguageSwitcher() {
         subtree: true,
         characterData: true,
       });
-    }, 300);
+    }, 100);
 
     return () => {
       window.clearTimeout(timer);
@@ -139,28 +167,5 @@ export default function LanguageSwitcher() {
     };
   }, [lang]);
 
-  function choose(next: Lang) {
-    window.localStorage.setItem("orderpilot-lang", next);
-    setLang(next);
-  }
-
-  return (
-    <div
-      data-no-translate
-      className="fixed bottom-4 right-4 z-50 flex gap-1 rounded-full border border-violet-400/30 bg-[#10131F] p-1 shadow-xl"
-    >
-      {(["en", "ru", "kk"] as const).map((item) => (
-        <button
-          key={item}
-          type="button"
-          onClick={() => choose(item)}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-            lang === item ? "bg-violet-600 text-white" : "text-slate-400"
-          }`}
-        >
-          {item === "en" ? "EN" : item === "ru" ? "РУ" : "ҚЗ"}
-        </button>
-      ))}
-    </div>
-  );
+  return null;
 }
