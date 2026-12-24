@@ -66,7 +66,8 @@ export default function SettingsPage() {
 
   function choose(next: Lang) {
     window.localStorage.setItem("orderpilot-lang", next);
-    window.location.reload();
+    setLang(next);
+    window.dispatchEvent(new Event("orderpilot-lang"));
   }
 
   const t = texts[lang];
